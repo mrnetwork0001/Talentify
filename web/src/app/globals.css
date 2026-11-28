@@ -1,0 +1,164 @@
+@import "tailwindcss";
+
+/* ───────────────────────── Talentify — "The Payout Note"
+   Banknote paper, ledger rules, ink stamps. Square corners, hairlines, no glass. */
+
+@theme {
+  --color-paper: #efe8d9;
+  --color-paper-2: #e5dcc7;
+  --color-surface: #f8f4ea;
+  --color-ink: #14211b;
+  --color-ink-2: #2b3a32;
+  --color-muted: #6b6f62;
+  --color-line: #d6ccb4;
+  --color-line-2: #b9ad91;
+
+  /* banknote green */
+  --color-brand: #1d4a37;
+  --color-brand-2: #2e6a4f;
+  --color-brand-soft: #d9e3d2;
+  --color-note: #234f3c;
+  --color-note-2: #2f6149;
+
+  /* brass / gold leaf */
+  --color-sun: #c8a24b;
+  --color-brass: #a9822f;
+
+  /* stamp inks */
+  --color-amber: #a4701b;
+  --color-amber-soft: #f1e3c2;
+  --color-rose: #b8402c;
+  --color-rose-soft: #f3d9cf;
+  --color-sky: #2d4a8a;
+  --color-sky-soft: #dbe1ee;
+
+  --font-sans: var(--font-schibsted), ui-sans-serif, system-ui;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+  --font-display: var(--font-instrument), Georgia, serif;
+
+  /* crisp, document-like corners everywhere */
+  --radius-sm: 1px;
+  --radius-md: 2px;
+  --radius-lg: 2px;
+  --radius-xl: 3px;
+  --radius-2xl: 3px;
+  --radius-3xl: 4px;
+
+  --shadow-card: 0 1px 0 rgba(20, 33, 27, 0.06);
+  --shadow-note: 0 1px 0 rgba(20, 33, 27, 0.08), 0 18px 40px -22px rgba(20, 33, 27, 0.55);
+
+  --animate-marquee: marquee 60s linear infinite;
+  @keyframes marquee {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+}
+
+html {
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+}
+
+body {
+  font-family: var(--font-sans);
+  /* paper fibre */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .08 0 0 0 0 .13 0 0 0 0 .1 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+::selection { background: var(--color-sun); color: var(--color-ink); }
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+  letter-spacing: -0.015em;
+}
+
+/* small-caps mono labels used across forms and tables */
+.label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+
+.display {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  line-height: 0.95;
+}
+
+/* double rule, like a statement total */
+.rule-double { border-top: 3px double var(--color-ink); }
+
+/* dotted leaders: <div class="leaders"><span>Label</span><span>Value</span></div> */
+.leaders { display: flex; align-items: baseline; gap: 0.5rem; }
+.leaders::before {
+  content: ""; order: 1; flex: 1; min-width: 1.5rem;
+  border-bottom: 1.5px dotted var(--color-line-2); transform: translateY(-0.28em);
+}
+.leaders > :last-child { order: 2; }
+
+/* perforated top/bottom edge for receipts */
+.perforated {
+  --hole: 7px;
+  -webkit-mask:
+    radial-gradient(circle var(--hole) at 50% 0, transparent 98%, #000) top / 22px 51% repeat-x,
+    radial-gradient(circle var(--hole) at 50% 100%, transparent 98%, #000) bottom / 22px 51% repeat-x;
+          mask:
+    radial-gradient(circle var(--hole) at 50% 0, transparent 98%, #000) top / 22px 51% repeat-x,
+    radial-gradient(circle var(--hole) at 50% 100%, transparent 98%, #000) bottom / 22px 51% repeat-x;
+}
+
+/* banknote microprint */
+.microprint {
+  font-family: var(--font-mono);
+  font-size: 6.5px;
+  letter-spacing: 0.32em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-transform: uppercase;
+}
+
+/* ink stamp */
+.stamp {
+  font-family: var(--font-mono);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  border: 1.5px solid currentColor;
+  outline: 1px solid currentColor;
+  outline-offset: 2px;
+  filter: url(#ink);
+}
+
+.ledger-lines {
+  background-image: repeating-linear-gradient(to bottom, transparent 0 31px, rgba(20, 33, 27, 0.07) 31px 32px);
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.rise { animation: rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+
+@keyframes stamp-in {
+  0% { opacity: 0; transform: scale(1.6) rotate(var(--r, -8deg)); }
+  60% { opacity: 1; transform: scale(0.96) rotate(var(--r, -8deg)); }
+  100% { opacity: 1; transform: scale(1) rotate(var(--r, -8deg)); }
+}
+.stamp-in { animation: stamp-in 0.5s cubic-bezier(0.3, 1.4, 0.5, 1) both; animation-delay: 0.5s; }
+
+@keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+.pulse-dot { animation: pulse-dot 1.4s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rise, .stamp-in, .animate-marquee { animation: none !important; }
+}
+
+@media print {
+  header, footer, .no-print { display: none !important; }
+  html, body { background: white; }
+}
