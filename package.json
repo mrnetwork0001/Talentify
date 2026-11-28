@@ -1,0 +1,24 @@
+{
+  "name": "talentify",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.9",
+  "scripts": {
+    "chain": "anvil --port 8555 --chain-id 31337",
+    "contracts:build": "cd contracts && forge build",
+    "contracts:test": "cd contracts && forge test",
+    "deploy:local": "cd contracts && forge script script/Deploy.s.sol --rpc-url local --broadcast && cd .. && pnpm abi",
+    "abi": "node scripts/export-abi.mjs",
+    "seed": "pnpm --filter @talentify/agent cli seed-local",
+    "agent": "pnpm --filter @talentify/agent dev",
+    "web": "pnpm --filter @talentify/web dev",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "zod": "^4"
+  }
+}
