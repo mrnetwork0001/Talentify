@@ -4,7 +4,8 @@ import { useState } from "react";
 import { useConfig } from "wagmi";
 import { waitForTransactionReceipt, writeContract } from "wagmi/actions";
 import { useQueryClient } from "@tanstack/react-query";
-import { BaseError, stringToHex, type Abi, type Address, type Hex } from "viem";
+import { BaseError, type Abi, type Address, type Hex } from "viem";
+import { attributionSuffix } from "@talentify/shared";
 import { useToast } from "@/components/toast";
 
 export function explain(e: unknown): string {
@@ -26,7 +27,7 @@ export interface Call {
 }
 
 /** Sends one or more contract calls in order, tagging calldata with the attribution suffix. */
-export function useTx(tag = "celo_talentify_v1") {
+export function useTx(code = "celo_talentify") {
   const config = useConfig();
   const qc = useQueryClient();
   const toast = useToast();
@@ -37,7 +38,7 @@ export function useTx(tag = "celo_talentify_v1") {
     const hashes: Hex[] = [];
     try {
       for (const call of calls) {
-        const hash = await writeContract(config, { ...call, dataSuffix: stringToHex(tag) } as never);
+        const hash = await writeContract(config, { ...call, dataSuffix: attributionSuffix(code) } as never);
         const r = await waitForTransactionReceipt(config, { hash });
         if (r.status !== "success") throw new Error(`Transaction reverted (${hash})`);
         hashes.push(hash);

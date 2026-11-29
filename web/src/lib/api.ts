@@ -1,98 +1,108 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import type {
-  ContributionDTO,
-  ContributorDTO,
-  QuoteDTO,
-  ReceiptDTO,
-  SessionDTO,
-  StatsDTO,
-} from "@talentify/shared";
+import { useSyncExternalStore } from "react";
+import { useQuery, type UseQueryOptions } from "@tanstack/react-query";
+import type { ContributionDTO, ContributorDTO, QuoteDTO, ReceiptDTO, SessionDTO, StatsDTO, Token } from "@talentify/shared";
+import { tokenByAddress, fmtToken } from "@talentify/shared";
 import type { Address, Hex } from "viem";
-import { AGENT_URL } from "./wagmi";
+import { AGENT_URL, CHAIN_ID } from "./wagmi";
 
 export interface AgentConfig {
   chainId: number;
+  local: boolean;
   registry: Address;
-  usdt: Address;
-  cngn: Address;
-  fxAdapter: Address;
   agent?: Address;
-  attributionTag: string;
-  decimals: { usdt: number; cngn: number };
-  maxSlippageBps: number;
+  usdt: Token;
+  tokens: Token[];
+  addresses: { registry: Address; usdt: Address; textileReactor: Address; selfRegistry: Address; erc8004Identity: Address; erc8004Reputation: Address; walletFactory: Address | null };
+  attributionCode: string;
   autopay: boolean;
-  providers: { fx: string; session: string; identity: string };
-  erc8004: { agentId: string; txHash: Hex; registry: Address; tokenURI: string } | null;
+  providers: { fx: string; wallet: string; identity: string };
+  erc8004: { agentId: string | null; scanUrl: string; registration: { txHash: Hex } | null };
+  x402: { enabled: boolean; claimPrice: string; lookup: boolean };
+  github: { webhookUrl: string; secretConfigured: boolean };
+  sessionAllowlist: Address[];
+}
+
+export interface SelfStatus {
+  address: Address;
+  agentId: string;
+  registered: boolean;
+  verified: boolean;
+  fresh: boolean;
+  humanId: string;
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${AGENT_URL}${path}`, {
-      ...init,
-      headers: { "content-type": "application/json", ...init?.headers },
-    });
+    res = await fetch(`${AGENT_URL}${path}`, { ...init, headers: { "content-type": "application/json", ...init?.headers } });
   } catch {
     throw new Error(`Talentify agent unreachable at ${AGENT_URL}`);
   }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
+  if (!res.ok) throw new Error(body.error ?? body.reason ?? `Request failed (${res.status})`);
   return body as T;
 }
 
 export const post = <T>(path: string, data: unknown) => api<T>(path, { method: "POST", body: JSON.stringify(data) });
 
+/** Format token units by token address: "₦31,000", "ARS 25,000", "Rp 246,701". */
+export function fmtAmount(units: string | bigint, token?: string) {
+  return fmtToken(units, tokenByAddress(CHAIN_ID, token));
+}
+
+export function tokenOf(address?: string) {
+  return tokenByAddress(CHAIN_ID, address);
+}
+
+
+const noop = () => () => {};
+/** False on the server and during hydration, true afterwards. */
+export function useHydrated() {
+  return useSyncExternalStore(noop, () => true, () => false);
+}
+
+/**
+ * useQuery that renders "no data yet" until hydration completes. Other components (the header) may have
+ * already fetched a query by the time a later Suspense segment hydrates; without this the first client
+ * render would differ from the server HTML.
+ */
+function useQ<T>(opts: UseQueryOptions<T, Error, T, readonly unknown[]>) {
+  const q = useQuery(opts);
+  const hydrated = useHydrated();
+  return hydrated ? q : ({ ...q, data: undefined, isLoading: true, isError: false } as typeof q);
+}
+
 const live = { refetchInterval: 4000 };
 
-export const useAgentConfig = () =>
-  useQuery({ queryKey: ["config"], queryFn: () => api<AgentConfig>("/api/config"), staleTime: 60_000 });
-
-export const useStats = () => useQuery({ queryKey: ["stats"], queryFn: () => api<StatsDTO>("/api/stats"), ...live });
-
-export const useContributors = () =>
-  useQuery({ queryKey: ["contributors"], queryFn: () => api<ContributorDTO[]>("/api/contributors"), ...live });
+export const useAgentConfig = () => useQ({ queryKey: ["config"], queryFn: () => api<AgentConfig>("/api/config"), staleTime: 30_000 });
+export const useStats = () => useQ({ queryKey: ["stats"], queryFn: () => api<StatsDTO>("/api/stats"), ...live });
+export const useContributors = () => useQ({ queryKey: ["contributors"], queryFn: () => api<ContributorDTO[]>("/api/contributors"), ...live });
 
 export const useContributions = (filter: { client?: string; contributor?: string } = {}, enabled = true) => {
   const qs = new URLSearchParams(Object.entries(filter).filter(([, v]) => v) as [string, string][]).toString();
-  return useQuery({
-    queryKey: ["contributions", qs],
-    queryFn: () => api<ContributionDTO[]>(`/api/contributions${qs ? `?${qs}` : ""}`),
-    enabled,
-    ...live,
-  });
+  return useQ({ queryKey: ["contributions", qs], queryFn: () => api<ContributionDTO[]>(`/api/contributions${qs ? `?${qs}` : ""}`), enabled, ...live });
 };
 
-export const useLedger = () =>
-  useQuery({ queryKey: ["ledger"], queryFn: () => api<ContributionDTO[]>("/api/ledger"), ...live });
+export const useLedger = () => useQ({ queryKey: ["ledger"], queryFn: () => api<ContributionDTO[]>("/api/ledger"), ...live });
 
 export const useSession = (client?: string) =>
-  useQuery({
-    queryKey: ["session", client],
-    queryFn: () => api<SessionDTO>(`/api/session/${client}`),
-    enabled: !!client,
-    ...live,
-  });
+  useQ({ queryKey: ["session", client], queryFn: () => api<SessionDTO>(`/api/session/${client}`), enabled: !!client, ...live });
 
-export const useQuote = (amountUnits?: bigint) =>
-  useQuery({
-    queryKey: ["quote", amountUnits?.toString()],
-    queryFn: () => api<QuoteDTO>(`/api/quote?amountCngn=${amountUnits}`),
-    enabled: !!amountUnits && amountUnits > 0n,
+export const useQuote = (token?: string, amountUnits?: bigint) =>
+  useQ({
+    queryKey: ["quote", token, amountUnits?.toString()],
+    queryFn: () => api<QuoteDTO>(`/api/quote?token=${token}&amount=${amountUnits}`),
+    enabled: !!token && !!amountUnits && amountUnits > 0n,
     staleTime: 10_000,
   });
 
 export const useReceipt = (ref?: string) =>
-  useQuery({
-    queryKey: ["receipt", ref],
-    queryFn: () => api<ReceiptDTO>(`/api/receipts/${ref}`),
-    enabled: !!ref,
-    retry: false,
-  });
+  useQ({ queryKey: ["receipt", ref], queryFn: () => api<ReceiptDTO>(`/api/receipts/${ref}`), enabled: !!ref, retry: false });
 
 export const useMe = (address?: string) =>
-  useQuery({
+  useQ({
     queryKey: ["me", address],
     queryFn: async () => {
       try {
@@ -105,9 +115,19 @@ export const useMe = (address?: string) =>
     ...live,
   });
 
+export const useSelf = (address?: string) =>
+  useQ({ queryKey: ["self", address], queryFn: () => api<SelfStatus>(`/api/self/${address}`), enabled: !!address, ...live });
+
 export const usePendingHeld = () =>
-  useQuery({
-    queryKey: ["pending"],
-    queryFn: () => api<{ pending: ContributionDTO[]; held: Record<string, { reason: string; retryAt: number }> }>("/api/pending"),
-    ...live,
-  });
+  useQ({ queryKey: ["pending"], queryFn: () => api<{ pending: ContributionDTO[]; held: Record<string, { reason: string; retryAt: number }> }>("/api/pending"), ...live });
+
+export const useRepos = (client?: string) =>
+  useQ({ queryKey: ["repos", client], queryFn: () => api<{ repo: string; connectedAt: number }[]>(`/api/github/repos?client=${client}`), enabled: !!client });
+
+export const useClaims = (client?: string) =>
+  useQ({ queryKey: ["claims", client], queryFn: () => api<{ enabled: boolean }>(`/api/claims/${client}`), enabled: !!client });
+
+/** The exact message the agent expects the client to sign for an action. */
+export async function messageFor(params: Record<string, string>) {
+  return (await api<{ message: string }>(`/api/messages?${new URLSearchParams(params)}`)).message;
+}
