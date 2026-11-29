@@ -2,13 +2,16 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
-import { useConnect, useConnection, useConnectors, useDisconnect } from "wagmi";
-import { fmtCngn, shortAddr } from "@talentify/shared";
-import { IS_LOCAL, PERSONAS, chain } from "@/lib/wagmi";
-import { useAgentConfig, useLedger } from "@/lib/api";
-import { Button, cx } from "./ui";
-import { Microprint, Rosette } from "./ornaments";
+import { useEffect, useState } from "react";
+import { shortAddr } from "@talentify/shared";
+import { IS_LOCAL, chain } from "@/lib/wagmi";
+import { fmtAmount, useAgentConfig, useLedger } from "@/lib/api";
+import { cx } from "./ui";
+import { ConnectButton } from "./connect-modal";
+
+export { ConnectButton };
+import { Microprint } from "./ornaments";
+import { Mark } from "./mark";
 
 const NAV = [
   { href: "/client", label: "Clients" },
@@ -19,10 +22,7 @@ const NAV = [
 export function Logo() {
   return (
     <Link href="/" className="group flex items-center gap-2.5">
-      <span className="relative grid h-9 w-9 place-items-center text-note">
-        <Rosette size={36} rings={1} strokeWidth={0.6} className="absolute inset-0 transition-transform duration-700 group-hover:rotate-45" />
-        <span className="display relative text-[19px] leading-none text-ink">₦</span>
-      </span>
+      <Mark size={36} className="shrink-0 transition-transform duration-700 group-hover:rotate-60" />
       <span className="display text-[27px] leading-none tracking-[-0.03em]">
         Talentify
       </span>
@@ -34,7 +34,7 @@ export function Logo() {
 export function HeaderShell() {
   return (
     <header className="sticky top-0 z-40 bg-paper/92 backdrop-blur-sm">
-      <div className="mx-auto flex h-[68px] max-w-[calc(50vw+36rem)] items-center gap-8 px-5">
+      <div className="mx-auto flex h-[68px] max-w-[calc(75vw+19.25rem)] items-center gap-8 px-5 max-md:h-14 max-md:px-4">
         <Logo />
         <nav className="ml-auto hidden h-9 items-stretch border border-ink md:flex">
           {NAV.map((n, i) => (
@@ -49,13 +49,37 @@ export function HeaderShell() {
   );
 }
 
+const SECTIONS = [
+  { href: "/#triggers", label: "How a payout starts" },
+  { href: "/#conditions", label: "Conditions of payment" },
+  { href: "/#pipeline", label: "One transaction" },
+  { href: "/#rates", label: "Today's rates" },
+  { href: "/#built-on", label: "Built on" },
+];
+
 export function Header() {
   const path = usePathname();
-  // a wallet is only needed where you sign something
-  const needsWallet = path?.startsWith("/client") || path?.startsWith("/contributor");
+  const [open, setOpen] = useState(false);
+
+  // close on navigation and on Esc; lock the page behind the drawer
+  useEffect(() => {
+    setOpen(false);
+  }, [path]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prev;
+    };
+  }, [open]);
+
   return (
     <header className="sticky top-0 z-40 bg-paper/92 backdrop-blur-sm">
-      <div className="mx-auto flex h-[68px] max-w-[calc(50vw+36rem)] items-center gap-8 px-5">
+      <div className="mx-auto flex h-[68px] max-w-[calc(75vw+19.25rem)] items-center gap-8 px-5 max-md:h-14 max-md:px-4">
         <Logo />
         {/* index tabs */}
         <nav className="ml-auto hidden h-9 items-stretch border border-ink md:flex">
@@ -76,32 +100,66 @@ export function Header() {
             );
           })}
         </nav>
-        {needsWallet && (
-          <div className="ml-auto flex items-center md:ml-0">
-            <ConnectButton />
-          </div>
-        )}
+        <button
+          className="burger ml-auto grid h-10 w-10 place-items-center content-center gap-[4.5px] border border-ink md:hidden"
+          aria-label={open ? "Close menu" : "Open menu"}
+          aria-expanded={open}
+          aria-controls="site-drawer"
+          onClick={() => setOpen((o) => !o)}
+        >
+          <span /><span /><span />
+        </button>
       </div>
       <Ticker />
-      <nav className="flex gap-5 overflow-x-auto border-b border-ink/15 px-5 py-2 md:hidden">
-        {NAV.map((n) => (
-          <Link key={n.href} href={n.href} className={cx("shrink-0 text-sm", path?.startsWith(n.href) ? "font-semibold underline underline-offset-4" : "text-ink-2")}>
-            {n.label}
+
+      {/* phone: left drawer */}
+      <button aria-label="Close menu" tabIndex={-1} data-open={open} onClick={() => setOpen(false)} className="drawer-backdrop fixed inset-0 z-[60] bg-ink/50 md:hidden" />
+      <div
+        id="site-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Menu"
+        data-open={open}
+        inert={!open}
+        className="drawer fixed inset-y-0 left-0 z-[61] flex h-dvh w-[min(88vw,320px)] flex-col border-r border-ink bg-surface md:hidden"
+      >
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-ink/15 px-4">
+          <Logo />
+          <button onClick={() => setOpen(false)} aria-label="Close menu" className="grid h-10 w-10 place-items-center border border-ink/30 text-xl leading-none">×</button>
+        </div>
+        <nav className="flex-1 overflow-y-auto px-4 py-5">
+          <div className="label mb-2">Open</div>
+          {NAV.map((n) => (
+            <Link key={n.href} href={n.href} onClick={() => setOpen(false)} className="tap display flex min-h-12 items-center border-b border-ink/10 text-[26px] leading-none">
+              {n.label}
+            </Link>
+          ))}
+          <div className="label mb-1 mt-7">On this page</div>
+          {SECTIONS.map((n) => (
+            <Link key={n.href} href={n.href} onClick={() => setOpen(false)} className="tap flex min-h-11 items-center border-b border-ink/10 text-[15px] text-ink-2">
+              {n.label}
+            </Link>
+          ))}
+        </nav>
+        <div className="shrink-0 border-t border-ink/15 p-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+          <Link href="/client" onClick={() => setOpen(false)} className="flex h-12 w-full items-center justify-center bg-ink text-[15px] font-semibold text-paper">
+            Open the client desk
           </Link>
-        ))}
-      </nav>
+          <div className="label mt-3 text-center !text-[10px]">{chain.name}{IS_LOCAL ? " · demo" : ""}</div>
+        </div>
+      </div>
     </header>
   );
 }
 
 /** Ticker tape of settled payouts, like a wire service. */
-function Ticker() {
+export function Ticker() {
   const ledger = useLedger();
   const items = ledger.data ?? [];
   const text =
     items.length > 0
-      ? items.map((p) => `${fmtCngn(p.amountCngn)} → ${p.contributor?.githubHandle ? `@${p.contributor.githubHandle}` : p.contributor?.selfAgentId ?? "contributor"} · ${p.description ?? "contribution"}`)
-      : ["Awaiting first settlement", "Verified humans · approved work · atomic cNGN payouts on Celo"];
+      ? items.map((p) => `${fmtAmount(p.amount, p.token)} → ${p.contributor?.githubHandle ? `@${p.contributor.githubHandle}` : p.contributor?.selfAgentId ?? "contributor"} · ${p.description ?? "contribution"}`)
+      : ["Awaiting first settlement", "Verified humans · approved work · local-currency payouts on Celo"];
   const run = [...text, ...text, ...text];
   return (
     <div className="flex h-7 items-center overflow-hidden border-y border-ink bg-ink text-paper">
@@ -122,92 +180,6 @@ function Ticker() {
   );
 }
 
-export function ConnectButton({ size = "md" }: { size?: "md" | "lg" }) {
-  const { address, connector, isConnected } = useConnection();
-  const connectors = useConnectors();
-  const { mutate: connect, isPending } = useConnect();
-  const { mutate: disconnect } = useDisconnect();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
-
-  useEffect(() => {
-    const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
-    document.addEventListener("mousedown", h);
-    return () => document.removeEventListener("mousedown", h);
-  }, []);
-
-  if (!mounted) return <Button size={size} disabled>Connect wallet</Button>;
-
-  const personaFor = (a?: string) => PERSONAS.find((p) => p.address.toLowerCase() === a?.toLowerCase());
-  const injected = connectors.filter((c) => !c.id.startsWith("demo-"));
-  const demos = connectors.filter((c) => c.id.startsWith("demo-"));
-
-  return (
-    <div className="relative" ref={ref}>
-      <Button size={size} variant={isConnected ? "outline" : "primary"} loading={isPending} onClick={() => setOpen((o) => !o)}>
-        {isConnected ? (
-          <>
-            <span className="h-1.5 w-1.5 rounded-full bg-brand-2" />
-            <span className="num text-[12.5px]">{personaFor(address)?.name.split(" · ")[1] ?? shortAddr(address)}</span>
-          </>
-        ) : (
-          "Connect wallet"
-        )}
-      </Button>
-      {open && (
-        <div className="rise absolute right-0 top-12 z-50 w-[22rem] border border-ink bg-surface shadow-[6px_6px_0_rgba(20,33,27,.9)]">
-          {isConnected && (
-            <div className="border-b border-ink/15 px-4 py-3">
-              <div className="label">Connected · {connector?.name}</div>
-              <div className="num mt-1 break-all text-[12.5px]">{address}</div>
-              <button className="mt-2 text-xs font-semibold text-rose underline underline-offset-4" onClick={() => { disconnect(); setOpen(false); }}>
-                Disconnect
-              </button>
-            </div>
-          )}
-          <div className="label px-4 pb-1 pt-3">Wallet</div>
-          {injected.map((c) => (
-            <ConnectorRow key={c.uid} name={c.name === "Injected" ? "Browser wallet — MetaMask / MiniPay" : c.name} onClick={() => { connect({ connector: c }); setOpen(false); }} />
-          ))}
-          {IS_LOCAL && demos.length > 0 && (
-            <>
-              <div className="label border-t border-dashed border-ink/20 px-4 pb-1 pt-3">Demo personas · local chain</div>
-              {demos.map((c) => {
-                const p = PERSONAS.find((p) => `demo-${p.address.toLowerCase()}` === c.id);
-                return (
-                  <ConnectorRow
-                    key={c.uid}
-                    name={c.name}
-                    sub={p ? shortAddr(p.address) : undefined}
-                    active={connector?.id === c.id}
-                    onClick={() => {
-                      if (isConnected) disconnect();
-                      setTimeout(() => connect({ connector: c }), 50);
-                      setOpen(false);
-                    }}
-                  />
-                );
-              })}
-            </>
-          )}
-          <div className="h-2" />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ConnectorRow({ name, sub, active, onClick }: { name: string; sub?: string; active?: boolean; onClick: () => void }) {
-  return (
-    <button onClick={onClick} className={cx("flex w-full items-center justify-between px-4 py-2.5 text-left text-sm hover:bg-paper", active && "bg-brand-soft")}>
-      <span className="font-medium">{name}</span>
-      {sub && <span className="num text-[11px] text-muted">{sub}</span>}
-    </button>
-  );
-}
-
 export function Footer() {
   const cfg = useAgentConfig();
   return (
@@ -217,7 +189,7 @@ export function Footer() {
         <div>
           <Logo />
           <p className="mt-3 max-w-xs text-sm text-muted">
-            Verified talent payouts on Celo. Self-verified recipients, approved work, cNGN settled via Textile FX.
+            Verified talent payouts on Celo. Self Agent ID–verified recipients, approved work, local stablecoins via Textile FX from Altana wallets.
           </p>
         </div>
         <div className="space-y-1.5 text-sm">
@@ -233,7 +205,7 @@ export function Footer() {
               <div className="leaders text-xs"><span className="text-muted">Network</span><span className="num">{chain.name}{IS_LOCAL ? " · demo" : ""}</span></div>
               <div className="leaders text-xs"><span className="text-muted">Registry</span><span className="num">{shortAddr(cfg.data.registry)}</span></div>
               <div className="leaders text-xs"><span className="text-muted">Agent</span><span className="num">{shortAddr(cfg.data.agent)}</span></div>
-              <div className="leaders text-xs"><span className="text-muted">Tag</span><span className="num">{cfg.data.attributionTag}</span></div>
+              <div className="leaders text-xs"><span className="text-muted">Tag</span><span className="num">{cfg.data.attributionCode}</span></div>
             </>
           ) : (
             <div className="text-xs text-muted">Agent offline</div>
