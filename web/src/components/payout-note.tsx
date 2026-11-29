@@ -1,26 +1,29 @@
 import { formatUnits } from "viem";
-import type { ContributionDTO } from "@talentify/shared";
+import { tokenByAddress, type ContributionDTO } from "@talentify/shared";
+import { CHAIN_ID } from "@/lib/wagmi";
 import { cx } from "./cx";
-import { GuillocheBand, Microprint, Rosette, Stamp, nairaInWords, serial } from "./ornaments";
+import { GuillocheBand, Microprint, Rosette, Stamp, amountInWords, serial } from "./ornaments";
 
-const fmt = (units: string) =>
-  new Intl.NumberFormat("en-NG", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(formatUnits(BigInt(units), 6)));
+const fmt = (n: number) => new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
 
 /**
  * A settled payout rendered as a banknote-cheque: guilloche field, serial number,
  * payee, amount in figures and words, and the three conditions that cleared it.
  */
-export function PayoutNote({ p, className, stamp = true, blank }: { p?: ContributionDTO; className?: string; stamp?: boolean; blank?: boolean }) {
-  const amount = p ? fmt(p.amountCngn) : "31,000.00";
+export function PayoutNote({ p, className, stamp = true, blank, live }: { p?: ContributionDTO; className?: string; stamp?: boolean; blank?: boolean; live?: boolean }) {
+  const token = tokenByAddress(CHAIN_ID, p?.token);
+  const value = p && token ? Number(formatUnits(BigInt(p.amount), token.decimals)) : 31000;
+  const prefix = token?.prefix.trim() ?? "₦";
+  const amount = fmt(value);
   const payee = p ? (p.contributor?.githubHandle ? `@${p.contributor.githubHandle}` : p.contributor?.selfAgentId ?? "Verified contributor") : "@adaeze";
-  const words = nairaInWords(p ? Number(formatUnits(BigInt(p.amountCngn), 6)) : 31000);
+  const words = amountInWords(value, token?.currency ?? "NGN");
   const date = p?.paidAt ? new Date(p.paidAt * 1000).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "Specimen";
 
   return (
     <div className={cx("relative overflow-hidden bg-note text-paper shadow-[var(--shadow-note)]", className)}>
       {/* security printing */}
-      <GuillocheBand className="absolute inset-x-0 top-[18%] h-[64%] w-full text-sun" lines={18} opacity={0.22} />
-      <Rosette size={260} rings={5} strokeWidth={0.4} className="absolute -left-16 top-1/2 -translate-y-1/2 text-sun opacity-25" />
+      <GuillocheBand className={cx("absolute inset-x-0 top-[18%] h-[64%] w-full text-sun", live && "flow")} lines={18} opacity={0.22} />
+      <Rosette size={260} rings={5} strokeWidth={0.4} className={cx("absolute -left-16 top-[calc(50%-130px)] text-sun opacity-25", live && "spin-slow")} />
       <div className="pointer-events-none absolute inset-2.5 border border-sun/45" />
       <div className="pointer-events-none absolute inset-[13px] border border-sun/20" />
 
@@ -30,7 +33,7 @@ export function PayoutNote({ p, className, stamp = true, blank }: { p?: Contribu
         <div className="mt-2 flex items-start justify-between">
           <div>
             <div className="display text-[22px] leading-none">Talentify</div>
-            <div className="label mt-1 !text-[9px] !text-sun/80">Payout note · Celo · cNGN</div>
+            <div className="label mt-1 !text-[9px] !text-sun/80">Payout note · Celo · {token?.symbol ?? "cNGN"}</div>
           </div>
           <div className="text-right">
             <div className="num text-[12px] tracking-[0.12em] text-[#f0a38e]">{serial(p?.id)}</div>
@@ -45,7 +48,7 @@ export function PayoutNote({ p, className, stamp = true, blank }: { p?: Contribu
           </div>
           <div className="border border-sun/60 bg-ink/25 px-3 py-1.5">
             <div className="display text-[38px] leading-none tracking-tight text-sun">
-              <span className="mr-0.5 text-[26px] align-top">₦</span>
+              <span className="mr-1 align-top text-[22px]">{prefix}</span>
               {amount}
             </div>
           </div>
@@ -81,7 +84,7 @@ export function PayoutNote({ p, className, stamp = true, blank }: { p?: Contribu
       )}
 
       {stamp && !blank && (
-        <Stamp tone="red" rotate={-14} animate className="absolute left-[46%] top-[56%] bg-transparent px-3 py-1 text-[24px] !text-[#e0634b]">
+        <Stamp tone="red" rotate={-14} animate className="absolute left-[44%] top-[11%] bg-transparent px-3 py-1 text-[24px] !text-[#e0634b]">
           Paid
         </Stamp>
       )}
