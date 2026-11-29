@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { formatUnits } from "viem";
-import { fmtCngn, fmtUsdt } from "@talentify/shared";
-import { useReceipt } from "@/lib/api";
+import { fmtUsdt } from "@talentify/shared";
+import { fmtAmount, tokenOf, useReceipt } from "@/lib/api";
+import { Mark } from "@/components/mark";
 import { Addr, Button, Empty } from "@/components/ui";
-import { GuillocheBand, Microprint, Rosette, Seal, Stamp, nairaInWords, serial } from "@/components/ornaments";
+import { GuillocheBand, Microprint, Rosette, Seal, Stamp, amountInWords, serial } from "@/components/ornaments";
 
 export function ReceiptView({ id }: { id: string }) {
   const r = useReceipt(id);
@@ -21,7 +22,7 @@ export function ReceiptView({ id }: { id: string }) {
   const d = r.data;
   const when = new Date(d.timestamp * 1000);
   const payee = d.contributor.githubHandle ? `@${d.contributor.githubHandle}` : d.contributor.selfAgentId;
-  const viaAgent = d.executor.toLowerCase() !== d.client.toLowerCase();
+  const token = tokenOf(d.token);
 
   return (
     <div className="mx-auto max-w-[44rem] px-5 py-12">
@@ -39,8 +40,9 @@ export function ReceiptView({ id }: { id: string }) {
           <div className="num mt-1 text-[12px] tracking-[0.14em] text-rose">{serial(d.contributionId)}</div>
           <div className="mx-auto mt-6 h-px w-16 bg-ink/40" />
           <div className="label mt-6">Paid to {payee}</div>
-          <div className="display mt-2 text-[68px] leading-none tracking-tight">{fmtCngn(d.amountCngn)}</div>
-          <div className="display mt-2 text-[19px] italic text-ink-2">{nairaInWords(Number(formatUnits(BigInt(d.amountCngn), 6)))}</div>
+          <div className="display mt-2 text-[68px] leading-none tracking-tight">{fmtAmount(d.amount, d.token)}</div>
+          <div className="label mt-1">{token?.symbol} · {token?.country}</div>
+          <div className="display mt-2 text-[19px] italic text-ink-2">{token ? amountInWords(Number(formatUnits(BigInt(d.amount), token.decimals)), token.currency) : ""}</div>
           <div className="mt-2 text-xs text-muted">{when.toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" })}</div>
           <Stamp tone="green" rotate={-9} animate className="absolute -right-2 top-14 bg-surface/0 px-3 py-1 text-[22px]">
             Paid
@@ -51,28 +53,32 @@ export function ReceiptView({ id }: { id: string }) {
         <div className="relative mt-10 space-y-5 text-[14px]">
           <Section title="For">
             <div className="display text-[22px] leading-tight">{d.description ?? "Contribution"}</div>
+            {d.source?.kind === "github" && <Line k="Source" v={<a href={d.source.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">merged PR {d.source.repo}#{d.source.number}</a>} />}
+            {d.source?.kind === "claim" && <Line k="Source" v="claim by a Self-verified agent (x402)" />}
           </Section>
 
           <Section title="Recipient">
             <Line k="Self ID" v={<span className="num">{d.contributor.selfAgentId}</span>} />
             <Line k="Payout address" v={<Addr value={d.contributor.payoutAddress} n={8} />} />
-            <Line k="Identity check" v={<span className="font-semibold text-brand-2">✓ verified before payout</span>} />
+            <Line k="Identity" v={<span className="font-semibold text-brand-2">{d.contributor.selfLinked ? "✓ Self Agent ID, proof fresh at payout" : "✓ verified by Talentify"}</span>} />
           </Section>
 
           <Section title="Conversion">
-            {d.quote && <Line k={`Firm quote · ${d.quote.provider}`} v={<span className="num">{fmtUsdt(d.quote.amountInUsdt)}</span>} />}
-            {d.quote && <Line k="FX fee" v={<span className="num">{fmtUsdt(d.quote.feeUsdt)}</span>} />}
-            {d.quote && <Line k={`Slippage bound (${d.quote.slippageBps / 100}%)`} v={<span className="num">{fmtUsdt(d.quote.maxAmountInUsdt)}</span>} />}
-            <Line k="Effective rate, fees in" v={<span className="num">₦{d.effectiveRate.toFixed(2)} / $1</span>} />
+            {d.quote && <Line k={`Firm quote · ${d.quote.provider}`} v={<span className="num">{d.quote.rfqId ?? "—"}</span>} />}
+            {d.quote && <Line k="Quote, all payouts in this currency" v={<span className="num">{fmtAmount(d.quote.buyAmount, d.token)} for {fmtUsdt(d.quote.takerPays)}</span>} />}
+            {d.quote && <Line k="Textile fee" v={<span className="num">{fmtUsdt(d.quote.feeUsdt)}</span>} />}
+            <Line k="Effective rate, fees in" v={<span className="num">{token?.prefix}{d.effectiveRate.toFixed(2)} / $1</span>} />
             <div className="rule-double mt-2 flex items-baseline justify-between pt-2">
-              <span className="font-semibold">USD₮ debited</span>
-              <span className="num text-[20px] font-semibold">{fmtUsdt(d.usdtSpent)}</span>
+              <span className="font-semibold">USD₮ for this payout</span>
+              <span className="num text-[20px] font-semibold">{fmtUsdt(d.usdtIn)}</span>
             </div>
           </Section>
 
           <Section title="Settlement">
             <Line k="Client" v={<Addr value={d.client} n={8} />} />
-            <Line k="Executed by" v={<span className="inline-flex items-center gap-2"><Addr value={d.executor} n={8} /><span className="text-xs text-muted">{viaAgent ? "agent session" : "client"}</span></span>} />
+            <Line k="Paid from" v={<span className="inline-flex items-center gap-2"><Addr value={d.payer} n={8} /><span className="text-xs text-muted">agent wallet · session key</span></span>} />
+            <Line k="Batch" v={`${d.batchSize} payout${d.batchSize > 1 ? "s" : ""} in this transaction`} />
+            {d.reputation && <Line k="ERC-8004" v={`feedback for agent #${d.reputation.agentId}, same tx`} />}
             <Line k="Transaction" v={<Addr value={d.txHash} kind="tx" n={10} />} />
             <Line k="Block · chain" v={<span className="num">{d.blockNumber} · {d.chainId}</span>} />
             <Line k="Attribution tag" v={<span className="num">{d.attributionTag}</span>} />
@@ -82,10 +88,10 @@ export function ReceiptView({ id }: { id: string }) {
         {/* foot */}
         <div className="relative mt-10 flex items-center gap-6 border-t border-dashed border-ink/30 pt-6">
           <Seal text="ATOMIC SETTLEMENT" size={92} className="shrink-0 text-note">
-            <span className="display text-xl">₦</span>
+            <Mark size={40} />
           </Seal>
           <p className="text-[13px] leading-relaxed text-muted">
-            USD₮ was pulled, swapped and delivered as exact cNGN in a single transaction. If any step had failed, nothing would
+            USD₮ was pulled, swapped and delivered as exact {token?.symbol ?? "local stablecoin"} in a single transaction. If any step had failed, nothing would
             have moved.{" "}
             {d.explorerUrl && <a href={d.explorerUrl} target="_blank" rel="noreferrer" className="font-semibold text-ink underline underline-offset-4">Verify on the explorer</a>}
           </p>

@@ -1,0 +1,267 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { useConnection, useReadContract } from "wagmi";
+import { erc20Abi, type Address } from "viem";
+import { fmtUsdt, shortAddr, talentifyRegistryAbi, type ContributorDTO } from "@talentify/shared";
+import { useQueryClient } from "@tanstack/react-query";
+import { fmtAmount, post, tokenOf, useAgentConfig, useContributions, useMe, useSelf, type AgentConfig } from "@/lib/api";
+import { useTx } from "@/lib/tx";
+import { IS_LOCAL } from "@/lib/wagmi";
+import { ConnectButton } from "@/components/header";
+import { useToast } from "@/components/toast";
+import { Addr, Button, Card, CardHeader, Empty, Input, Select, StatusBadge, cx, timeAgo } from "@/components/ui";
+import { GuillocheBand, Microprint, Rosette, Seal, Stamp } from "@/components/ornaments";
+import { AgentDown } from "@/app/(app)/client/client-dashboard";
+
+export function ContributorPortal() {
+  const { address, isConnected } = useConnection();
+  const cfg = useAgentConfig();
+  const me = useMe(address);
+
+  return (
+    <div>
+      {!isConnected || !address ? (
+        <Gate />
+      ) : cfg.isError ? (
+        <AgentDown />
+      ) : !cfg.data || me.isLoading ? (
+        <div className="py-20 text-center text-muted">Loading…</div>
+      ) : me.data ? (
+        <Profile me={me.data} cfg={cfg.data} />
+      ) : (
+        <Verify address={address} cfg={cfg.data} />
+      )}
+    </div>
+  );
+}
+
+function Gate() {
+  return (
+    <div className="grid items-center gap-12 py-10 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+      <div>
+        <div className="label">For contributors</div>
+        <h1 className="display mt-3 text-[56px] sm:text-[72px]">Get paid in your currency. <em className="text-note">No bank form.</em></h1>
+        <p className="mt-5 max-w-md text-[16px] leading-relaxed text-ink-2">
+          Prove you're a real person once with a Self Agent ID, pick how you're paid — cNGN, IDRX, wARS, wBRL, wMXN or wCOP — and
+          receive the exact amount whenever a client approves your work or merges your PR.
+        </p>
+        <div className="mt-8"><ConnectButton size="lg" /></div>
+        {IS_LOCAL && <p className="mt-4 text-xs text-muted">Local demo: try <b>Adaeze</b> or <b>Valentina</b>, or <b>Newcomer · Bola</b> to see verification.</p>}
+      </div>
+      <div className="relative mx-auto hidden aspect-square w-full max-w-sm md:block">
+        <Rosette size={380} rings={7} strokeWidth={0.45} className="spin-slow absolute inset-0 h-full w-full text-note opacity-60" />
+        <div className="absolute inset-0 grid place-items-center">
+          <Seal text="SELF VERIFIED HUMAN" size={150} className="rounded-full bg-paper text-note">
+            <span className="display text-4xl">✓</span>
+          </Seal>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Verify({ address, cfg }: { address: Address; cfg: AgentConfig }) {
+  const self = useSelf(address);
+  const s = self.data;
+  const [token, setToken] = useState<string>(cfg.tokens[0]?.address ?? "");
+  const [gh, setGh] = useState("");
+  const [simulating, setSimulating] = useState(false);
+  const { run, busy } = useTx(cfg.attributionCode);
+  const toast = useToast();
+  const qc = useQueryClient();
+  const ready = !!s?.verified && !!s?.fresh;
+
+  async function simulate() {
+    setSimulating(true);
+    try {
+      await post("/api/self/simulate", { address });
+      await self.refetch();
+    } catch (e) {
+      toast.push({ kind: "error", title: "Simulation failed", detail: (e as Error).message });
+    } finally {
+      setSimulating(false);
+    }
+  }
+
+  async function register() {
+    const handle = gh.replace(/^@/, "").trim();
+    const ok = await run("Register", [{ address: cfg.registry, abi: talentifyRegistryAbi, functionName: "registerSelfAgent", args: [token as Address, handle] }], { success: "You're a verified Talentify contributor" });
+    if (ok) await qc.invalidateQueries();
+  }
+
+  const steps = [
+    ["Get a Self Agent ID", s?.registered ? (s.fresh ? `Agent #${s.agentId} · proof fresh` : `Agent #${s.agentId} · proof expired — refresh it in Self`) : "Register this wallet as your agent in the Self app — a zero-knowledge passport check. Nothing personal is shared."],
+    ["Choose how you're paid", "cNGN, IDRX, wARS, wBRL, wMXN or wCOP — change it any time."],
+    ["Get approved, get paid", "Approved work or a merged bounty PR arrives as the exact amount, atomically."],
+  ];
+
+  return (
+    <div className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_440px]">
+      <div className="pt-2">
+        <div className="label">Contributor onboarding</div>
+        <h1 className="display mt-3 text-[56px] sm:text-[68px]">Prove you're you. <em className="text-note">Once.</em></h1>
+        <p className="mt-4 max-w-md text-[15px] leading-relaxed text-ink-2">
+          Talentify reads your Self Agent ID straight from Self's registry on Celo. One person, one contributor — and your proof is
+          re-checked at every payout.
+        </p>
+        <ol className="mt-10 border-t-2 border-ink">
+          {steps.map(([t, b], i) => {
+            const done = (i === 0 && ready) || false;
+            return (
+              <li key={t} className="grid grid-cols-[56px_1fr] gap-4 border-b border-ink/15 py-5">
+                <span className={cx("display text-[44px] italic leading-none", done ? "text-note" : "text-ink/30")}>{["i", "ii", "iii"][i]}.</span>
+                <div>
+                  <div className="display flex items-center gap-3 text-[24px] leading-tight">{t}{done && <Stamp tone="green" rotate={-4} className="thunk text-[9px]">Done</Stamp>}</div>
+                  <div className="mt-1 text-sm text-muted">{b}</div>
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+
+      <Card className="self-start">
+        <CardHeader kicker={`Self Agent ID · ${shortAddr(address)}`} title={ready ? "Finish registration" : "Verify with Self"} />
+        <div className="space-y-5 p-5">
+          {!ready ? (
+            <>
+              <div className="relative grid aspect-[4/3] place-items-center overflow-hidden border border-ink/15 bg-paper">
+                <Rosette size={340} rings={6} strokeWidth={0.4} className="spin-slow absolute h-full w-full text-note opacity-25" />
+                <Seal text="SELF · ZERO KNOWLEDGE" size={128} className="rounded-full bg-paper text-note">
+                  <span className="display text-3xl">{s?.registered ? "!" : "?"}</span>
+                </Seal>
+              </div>
+              <div className="text-sm text-muted">
+                {s?.registered && !s.fresh
+                  ? "Your Self proof has expired. Refresh it in the Self app, then check again."
+                  : <>This wallet isn't a Self agent yet. Register it with Self (<a className="underline" href="https://docs.self.xyz/docs/agent-id/overview/" target="_blank" rel="noreferrer">how</a>), then check again.</>}
+              </div>
+              <div className="flex gap-2">
+                <Button variant="outline" className="flex-1" loading={self.isFetching} onClick={() => self.refetch()}>Check again</Button>
+                {cfg.local && <Button variant="sun" className="flex-1" loading={simulating} onClick={simulate}>Simulate Self app</Button>}
+              </div>
+              {cfg.local && <div className="border-l-4 border-amber bg-amber-soft px-3 py-2 text-[12.5px] text-ink-2"><b>Local chain.</b> “Simulate” registers this wallet in the local Self registry stand-in, as the Self app would on mainnet.</div>}
+            </>
+          ) : (
+            <>
+              <div className="flex items-center justify-between border border-note/30 bg-brand-soft/50 px-3 py-2.5 text-sm">
+                <span>Self agent <b>#{s!.agentId}</b> · proof fresh</span>
+                <Stamp tone="green" rotate={-3} className="text-[9px]">Verified</Stamp>
+              </div>
+              <Select label="Get paid in" value={token} onChange={(e) => setToken(e.target.value)}>
+                {cfg.tokens.map((t) => <option key={t.address} value={t.address}>{t.symbol} — {t.country}</option>)}
+              </Select>
+              <Input label="GitHub handle — needed for pay-on-merge bounties" value={gh} onChange={(e) => setGh(e.target.value)} placeholder="your-handle" />
+              <Button className="w-full" size="lg" variant="sun" loading={busy === "Register"} onClick={register}>Register as a contributor</Button>
+              <div className="text-xs text-muted">Signs one transaction: the registry re-checks your Self proof on-chain and links your human ID, so you can only register once.</div>
+            </>
+          )}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function Profile({ me, cfg }: { me: ContributorDTO; cfg: AgentConfig }) {
+  const rows = useContributions({ contributor: me.payoutAddress }).data ?? [];
+  const token = tokenOf(me.payoutToken);
+  const self = useSelf(me.selfLinked ? me.payoutAddress : undefined);
+  const bal = useReadContract({ address: me.payoutToken, abi: erc20Abi, functionName: "balanceOf", args: [me.payoutAddress], query: { refetchInterval: 4000 } });
+  const { run, busy } = useTx(cfg.attributionCode);
+  const [pick, setPick] = useState(me.payoutToken as string);
+  const paid = rows.filter((r) => r.status === "paid");
+  const upcoming = rows.filter((r) => r.status === "pending" || r.status === "approved");
+  const usd = paid.reduce((s, r) => s + BigInt(r.usdtIn), 0n);
+
+  return (
+    <div className="space-y-10">
+      {/* passbook */}
+      <div className="relative overflow-hidden bg-note text-paper shadow-[var(--shadow-note)]">
+        <GuillocheBand className="flow absolute inset-0 h-full w-full text-sun" lines={20} opacity={0.14} />
+        <div className="pointer-events-none absolute inset-2.5 border border-sun/40" />
+        <div className="relative px-8 pb-7 pt-6">
+          <Microprint text="TALENTIFY CONTRIBUTOR PASSBOOK · SELF AGENT ID · " className="text-[5.5px] text-sun/55" />
+          <div className="mt-5 grid items-center gap-8 md:grid-cols-[auto_minmax(0,1fr)_auto]">
+            <Seal text={me.status === "suspended" ? "SUSPENDED" : me.selfLinked ? "SELF AGENT ID" : "VERIFIED"} size={108} className="text-sun">
+              <span className="display text-3xl text-paper">✓</span>
+            </Seal>
+            <div className="min-w-0">
+              <div className="label !text-sun/80">Contributor passbook · paid in {token?.symbol}</div>
+              <h1 className="display mt-1 truncate text-[48px] italic leading-none">{me.githubHandle ? `@${me.githubHandle}` : "Verified contributor"}</h1>
+              <div className="num mt-2 text-[12.5px] text-paper/60">
+                {me.selfAgentId}
+                {me.selfLinked && self.data && <> · proof {self.data.fresh ? "fresh" : "expired"}</>} · since {new Date(me.verifiedAt * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
+              </div>
+            </div>
+            <div className="border border-sun/50 bg-ink/25 px-5 py-3 text-right">
+              <div className="label !text-sun/80">{token?.symbol} balance</div>
+              <div className="display mt-1 text-[44px] leading-none text-sun">{bal.data !== undefined ? fmtAmount(bal.data as bigint, me.payoutToken) : "—"}</div>
+              <Addr value={me.payoutAddress} n={6} className="mt-1 text-paper/65" />
+            </div>
+          </div>
+          <div className="mt-7 grid grid-cols-3 border-t border-sun/30">
+            {[["Payouts received", String(paid.length)], ["On the way", String(upcoming.length)], ["Converted for you", fmtUsdt(usd)]].map(([k, v], i) => (
+              <div key={k} className={`pt-4 ${i ? "border-l border-sun/30 pl-6" : ""}`}>
+                <div className="label !text-paper/50">{k}</div>
+                <div className="num mt-1 text-[22px] font-medium">{v}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <Card>
+          <CardHeader kicker="Entries" title="Your work & payouts" />
+          {rows.length === 0 ? (
+            <div className="p-5"><Empty title="No entries yet" body="When a client records your work or merges your bounty PR, it appears here — then lands in your wallet." /></div>
+          ) : (
+            <ul>
+              {rows.map((r) => (
+                <li key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-6 border-b border-ink/10 px-5 py-4 last:border-b-0">
+                  <div className="min-w-0">
+                    <div className="display truncate text-[21px] leading-tight">{r.description ?? "Contribution"}</div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-muted">
+                      <span>from <Addr value={r.client} /></span>
+                      <span>{timeAgo(r.paidAt || r.createdAt)}</span>
+                      {r.source?.kind === "github" && <a className="label hover:!text-ink" href={r.source.url} target="_blank" rel="noreferrer">PR #{r.source.number}</a>}
+                      {r.status === "paid" && <Link href={`/receipt/${r.id}`} className="font-semibold text-ink underline underline-offset-4">Receipt</Link>}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-5">
+                    <StatusBadge status={r.status} settling={r.status === "approved"} />
+                    <div className="w-32 text-right">
+                      <div className="num text-[16px] font-semibold">{fmtAmount(r.amount, r.token)}</div>
+                      <div className="num text-[11px] text-muted">{r.status === "paid" ? `${fmtUsdt(r.usdtIn)} converted` : tokenOf(r.token)?.symbol}</div>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        <Card className="self-start">
+          <CardHeader kicker="Settings" title="How you're paid" />
+          <div className="space-y-4 p-5">
+            <Select label="Currency for new work" value={pick} onChange={(e) => setPick(e.target.value)}>
+              {cfg.tokens.map((t) => <option key={t.address} value={t.address}>{t.symbol} — {t.country}</option>)}
+            </Select>
+            <Button
+              className="w-full"
+              variant="outline"
+              disabled={pick.toLowerCase() === me.payoutToken.toLowerCase()}
+              loading={busy === "Switch currency"}
+              onClick={() => run("Switch currency", [{ address: cfg.registry, abi: talentifyRegistryAbi, functionName: "setMyPayoutToken", args: [pick as Address] }], { success: `New work will be paid in ${tokenOf(pick)?.symbol}` })}
+            >
+              Switch to {tokenOf(pick)?.symbol}
+            </Button>
+            <p className="text-xs text-muted">Work already recorded keeps its currency. Textile FX converts the client's USD₮ into whatever you choose.</p>
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}
