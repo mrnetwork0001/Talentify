@@ -1,13 +1,18 @@
 import {
   BaseError,
   ContractFunctionRevertedError,
+  encodeFunctionData,
   erc20Abi,
   formatUnits,
   getAddress,
   keccak256,
-  maxUint256,
+
   parseEventLogs,
+  parseUnits,
   toHex,
+  verifyMessage,
+  zeroAddress,
+  zeroHash,
   type Address,
   type Hex,
 } from "viem";
@@ -15,23 +20,30 @@ import {
   ContributionStatus,
   ContributorStatus,
   bytes32ToTag,
+  corridorTokens,
   explorerTx,
+  mockAgentWalletAbi,
+  mockAgentWalletFactoryAbi,
   mockErc20Abi,
   talentifyRegistryAbi,
+  tokenByAddress,
+  usdtToken,
   type ContributionDTO,
   type ContributorDTO,
   type QuoteDTO,
   type ReceiptDTO,
   type SessionDTO,
   type StatsDTO,
+  type Token,
 } from "@talentify/shared";
 import { ANVIL_KEYS, type Config } from "./config.ts";
 import { makeClients, type Clients, type Wallet } from "./chain.ts";
 import { Store } from "./store.ts";
-import { MockFx, TextileFx, type FxProvider } from "./providers/fx.ts";
-import { AltanaSession, RegistrySession, type SessionProvider } from "./providers/session.ts";
-import { MockIdentity, SelfIdentity, type IdentityProvider } from "./providers/identity.ts";
-import { registerAgent, registrationFile } from "./providers/erc8004.ts";
+import { LocalTextile, TextileFx, type FxProvider, type FxQuote, type TxRequest } from "./providers/fx.ts";
+import { AltanaWallet, LocalAgentWallet, type AgentWallet } from "./providers/wallet.ts";
+import { SelfAgentId, type SelfStatus } from "./providers/identity.ts";
+import { erc8004Abi, feedbackCall, registerAgent, registrationFile, reputationSummary } from "./providers/erc8004.ts";
+import { githubSignal, parseBounty, type PullRequestEvent } from "./providers/github.ts";
 
 export class AgentError extends Error {
   constructor(message: string, public status = 400, public details?: unknown) {
@@ -55,22 +67,27 @@ export function explain(e: unknown): string {
 }
 
 type RawContribution = {
-  id: Hex; client: Address; contributorKey: Hex; amountCngn: bigint; descriptionHash: Hex;
-  status: number; approver: Address; createdAt: bigint; paidAt: bigint; usdtPaid: bigint;
+  id: Hex; client: Address; contributorKey: Hex; token: Address; amount: bigint; descriptionHash: Hex; externalRef: Hex;
+  status: number; approver: Address; createdAt: bigint; paidAt: bigint; usdtIn: bigint; payer: Address;
 };
 
 class RateLimiter {
   private hits: number[] = [];
   constructor(private perMinute: number) {}
-  take() {
+  take(n = 1) {
     const now = Date.now();
     this.hits = this.hits.filter((t) => now - t < 60_000);
-    if (this.hits.length >= this.perMinute) {
-      throw new AgentError(`Payout rate limit reached (${this.perMinute}/min). Try again shortly.`, 429);
-    }
-    this.hits.push(now);
+    if (this.hits.length + n > this.perMinute) throw new AgentError(`Payout rate limit reached (${this.perMinute}/min). Try again shortly.`, 429);
+    for (let i = 0; i < n; i++) this.hits.push(now);
   }
 }
+
+const MESSAGES = {
+  connectRepo: (repo: string, client: string) => `Talentify: pay bounties for GitHub repo ${repo} from client ${getAddress(client)}`,
+  claims: (enabled: boolean, client: string) => `Talentify: ${enabled ? "accept" : "stop accepting"} work claims from Self-verified agents for client ${getAddress(client)}`,
+  payroll: (client: string, csvHash: Hex) => `Talentify payroll for client ${getAddress(client)}\n${csvHash}`,
+};
+export { MESSAGES as SIGNED_MESSAGES };
 
 export class Talentify {
   readonly registry: Address;
@@ -84,13 +101,11 @@ export class Talentify {
     readonly cfg: Config,
     readonly clients: Clients,
     readonly store: Store,
-    readonly usdt: Address,
-    readonly cngn: Address,
-    readonly fxAdapter: Address,
-    readonly decimals: { usdt: number; cngn: number },
+    readonly usdt: Token,
+    readonly tokens: Token[],
     readonly fx: FxProvider,
-    readonly session: SessionProvider,
-    readonly identity: IdentityProvider,
+    readonly wallet: AgentWallet,
+    readonly self: SelfAgentId,
   ) {
     this.registry = cfg.addresses.registry;
     this.agentAddress = clients.agent?.account.address;
@@ -100,29 +115,14 @@ export class Talentify {
 
   static async create(cfg: Config): Promise<Talentify> {
     const clients = makeClients(cfg);
-    const pc = clients.publicClient;
-    const reg = { address: cfg.addresses.registry, abi: talentifyRegistryAbi } as const;
-    const [usdt, cngn, fxAdapter] = await Promise.all([
-      cfg.addresses.usdt ?? pc.readContract({ ...reg, functionName: "usdt" }),
-      cfg.addresses.cngn ?? pc.readContract({ ...reg, functionName: "cngn" }),
-      pc.readContract({ ...reg, functionName: "fxAdapter" }),
-    ]);
-    const [dUsdt, dCngn] = await Promise.all([
-      pc.readContract({ address: usdt, abi: erc20Abi, functionName: "decimals" }),
-      pc.readContract({ address: cngn, abi: erc20Abi, functionName: "decimals" }),
-    ]);
     const store = new Store(cfg.dataDir, cfg.chainId);
-    const operator = clients.agent?.account.address ?? "0x0000000000000000000000000000000000000000";
-
-    const fx: FxProvider =
-      cfg.providers.fx === "textile" ? new TextileFx(cfg) : new MockFx(clients, cfg, fxAdapter, usdt, cngn);
-    const registrySession = new RegistrySession(clients, cfg.addresses.registry, usdt, operator);
-    const session: SessionProvider =
-      cfg.providers.session === "altana" ? new AltanaSession(cfg, registrySession) : registrySession;
-    const identity: IdentityProvider =
-      cfg.providers.identity === "self" ? new SelfIdentity(cfg) : new MockIdentity();
-
-    return new Talentify(cfg, clients, store, usdt, cngn, fxAdapter, { usdt: dUsdt, cngn: dCngn }, fx, session, identity);
+    const usdt = usdtToken(cfg.chainId);
+    const tokens = corridorTokens(cfg.chainId);
+    const fx: FxProvider = cfg.providers.fx === "textile" ? new TextileFx(cfg, usdt) : new LocalTextile(clients, cfg, usdt, cfg.addresses.textileReactor);
+    const wallet: AgentWallet =
+      cfg.providers.wallet === "altana" ? new AltanaWallet(clients, cfg, store, usdt.address) : new LocalAgentWallet(clients, cfg, usdt.address);
+    const self = new SelfAgentId(clients, cfg.addresses.selfRegistry, cfg.local);
+    return new Talentify(cfg, clients, store, usdt, tokens, fx, wallet, self);
   }
 
   private get agent(): Wallet {
@@ -130,25 +130,23 @@ export class Talentify {
     return this.clients.agent;
   }
 
-  private read<const F extends string>(functionName: F, args: readonly unknown[] = []) {
-    return this.clients.publicClient.readContract({
-      address: this.registry,
-      abi: talentifyRegistryAbi,
-      functionName: functionName as never,
-      args: args as never,
-    }) as Promise<any>;
+  token(address: string): Token {
+    const t = tokenByAddress(this.cfg.chainId, address);
+    if (!t) throw new AgentError(`Unsupported token ${address}`);
+    return t;
   }
 
-  /** Send a registry tx from `wallet` with the attribution suffix, simulate first, wait for success. */
+  tokenBySymbol(sym: string): Token | undefined {
+    return this.tokens.find((t) => t.symbol.toLowerCase() === sym.toLowerCase() || t.key === sym.toLowerCase());
+  }
+
+  private read(functionName: string, args: readonly unknown[] = []) {
+    return this.clients.publicClient.readContract({ address: this.registry, abi: talentifyRegistryAbi, functionName: functionName as never, args: args as never }) as Promise<any>;
+  }
+
+  /** Send a registry tx with the ERC-8021 tag; simulate first so failures explain themselves. */
   private async send(wallet: Wallet, functionName: string, args: readonly unknown[]): Promise<{ hash: Hex; logs: any[] }> {
-    const params = {
-      address: this.registry,
-      abi: talentifyRegistryAbi,
-      functionName: functionName as never,
-      args: args as never,
-      account: wallet.account,
-      dataSuffix: this.clients.dataSuffix,
-    };
+    const params = { address: this.registry, abi: talentifyRegistryAbi, functionName: functionName as never, args: args as never, account: wallet.account, dataSuffix: this.clients.dataSuffix };
     await this.clients.publicClient.simulateContract(params as never);
     const hash = await wallet.writeContract(params as never);
     const receipt = await this.clients.publicClient.waitForTransactionReceipt({ hash });
@@ -163,9 +161,13 @@ export class Talentify {
       key,
       selfAgentId: c.selfAgentId,
       payoutAddress: c.payoutAddress,
+      payoutToken: c.payoutToken,
       githubHandle: c.githubHandle,
       status: ContributorStatus[c.status] ?? "none",
       verifiedAt: Number(c.verifiedAt),
+      selfLinked: c.selfLinked,
+      selfAgentNumericId: c.selfAgentNumericId.toString(),
+      humanId: c.humanId.toString(),
     };
   }
 
@@ -176,18 +178,18 @@ export class Talentify {
 
   async contributorByAddress(address: Address): Promise<ContributorDTO | undefined> {
     const key: Hex = await this.read("contributorKeyOf", [getAddress(address)]);
-    return /^0x0+$/.test(key) ? undefined : this.getContributor(key);
-  }
-
-  async contributorBySelfId(selfAgentId: string): Promise<ContributorDTO | undefined> {
-    return this.getContributor(keccak256(toHex(selfAgentId)));
+    return key === zeroHash ? undefined : this.getContributor(key);
   }
 
   async listContributors(): Promise<ContributorDTO[]> {
     const n = Number(await this.read("contributorCount"));
     const keys: Hex[] = await Promise.all(Array.from({ length: n }, (_, i) => this.read("contributorKeyAt", [BigInt(i)])));
-    const rows = await Promise.all(keys.map((k) => this.getContributor(k)));
-    return rows.filter((r): r is ContributorDTO => !!r);
+    return (await Promise.all(keys.map((k) => this.getContributor(k)))).filter((r): r is ContributorDTO => !!r);
+  }
+
+  async contributorByGithub(handle: string): Promise<ContributorDTO | undefined> {
+    const h = handle.toLowerCase();
+    return (await this.listContributors()).find((c) => c.githubHandle.toLowerCase() === h && c.status === "active");
   }
 
   private async rawContributions(): Promise<RawContribution[]> {
@@ -197,21 +199,24 @@ export class Talentify {
     return (await Promise.all(pages)).flat();
   }
 
-  private async toContribution(c: RawContribution, contributors?: Map<Hex, ContributorDTO>): Promise<ContributionDTO> {
-    const contributor = contributors?.get(c.contributorKey) ?? (await this.getContributor(c.contributorKey));
+  private toContribution(c: RawContribution, contributor?: ContributorDTO): ContributionDTO {
     return {
       id: c.id,
       client: c.client,
       contributorKey: c.contributorKey,
       contributor,
-      amountCngn: c.amountCngn.toString(),
+      token: c.token,
+      amount: c.amount.toString(),
       descriptionHash: c.descriptionHash,
       description: this.store.data.descriptions[c.descriptionHash],
+      externalRef: c.externalRef,
+      source: this.store.data.sources[c.id],
       status: ContributionStatus[c.status] ?? "none",
       approver: c.approver,
       createdAt: Number(c.createdAt),
       paidAt: Number(c.paidAt),
-      usdtPaid: c.usdtPaid.toString(),
+      usdtIn: c.usdtIn.toString(),
+      payer: c.payer,
       payoutTx: this.store.data.payoutTx[c.id],
     };
   }
@@ -220,13 +225,10 @@ export class Talentify {
     await this.syncPayouts().catch(() => {});
     const [raw, contributors] = await Promise.all([this.rawContributions(), this.listContributors()]);
     const byKey = new Map(contributors.map((c) => [c.key, c]));
-    let rows = await Promise.all(raw.map((r) => this.toContribution(r, byKey)));
+    let rows = raw.map((r) => this.toContribution(r, byKey.get(r.contributorKey)));
     if (filter.client) rows = rows.filter((r) => r.client.toLowerCase() === filter.client!.toLowerCase());
     if (filter.status) rows = rows.filter((r) => r.status === filter.status);
-    if (filter.contributor) {
-      const a = filter.contributor.toLowerCase();
-      rows = rows.filter((r) => r.contributor?.payoutAddress.toLowerCase() === a);
-    }
+    if (filter.contributor) rows = rows.filter((r) => r.contributor?.payoutAddress.toLowerCase() === filter.contributor!.toLowerCase());
     return rows;
   }
 
@@ -234,46 +236,56 @@ export class Talentify {
     const raw: RawContribution = await this.read("getContribution", [id]);
     if (raw.status === 0) throw new AgentError(`Unknown contribution ${id}`, 404);
     if (raw.status === 3 && !this.store.data.payoutTx[id]) await this.syncPayouts().catch(() => {});
-    return this.toContribution(raw);
+    return this.toContribution(raw, await this.getContributor(raw.contributorKey));
   }
 
-  async listPending(client?: Address) {
+  listPending(client?: Address) {
     return this.listContributions({ client, status: "approved" });
+  }
+
+  agentId(): bigint | null {
+    if (this.cfg.erc8004.agentId !== undefined) return this.cfg.erc8004.agentId;
+    const r = this.store.data.agentRegistration;
+    return r ? BigInt(r.agentId) : null;
   }
 
   async stats(): Promise<StatsDTO> {
     const [rows, contributors] = await Promise.all([this.listContributions(), this.listContributors()]);
     const paid = rows.filter((r) => r.status === "paid");
+    const byToken = new Map<string, { token: Hex; amount: bigint; count: number }>();
+    for (const r of paid) {
+      const e = byToken.get(r.token) ?? { token: r.token, amount: 0n, count: 0 };
+      e.amount += BigInt(r.amount);
+      e.count++;
+      byToken.set(r.token, e);
+    }
+    const id = this.agentId();
+    const rep = id !== null ? await reputationSummary(this.clients, this.cfg, id).catch(() => ({ count: 0, clients: 0 })) : { count: 0, clients: 0 };
     return {
       chainId: this.cfg.chainId,
       registry: this.registry,
-      agent: this.agentAddress ?? "0x0000000000000000000000000000000000000000",
+      agent: this.agentAddress ?? zeroAddress,
       contributors: contributors.length,
+      selfLinkedContributors: contributors.filter((c) => c.selfLinked).length,
       contributions: rows.length,
       paidCount: paid.length,
-      totalCngnPaid: paid.reduce((s, r) => s + BigInt(r.amountCngn), 0n).toString(),
-      totalUsdtConverted: paid.reduce((s, r) => s + BigInt(r.usdtPaid), 0n).toString(),
+      totalUsdtConverted: paid.reduce((s, r) => s + BigInt(r.usdtIn), 0n).toString(),
+      byToken: [...byToken.values()].map((e) => ({ token: e.token, amount: e.amount.toString(), count: e.count })),
       uniqueRecipients: new Set(paid.map((r) => r.contributorKey)).size,
-      providers: { fx: this.fx.name, session: this.session.name, identity: this.identity.name },
+      reputation: { agentId: id?.toString() ?? null, feedbackCount: rep.count },
+      providers: { fx: this.fx.name, wallet: this.wallet.name, identity: this.self.name },
     };
   }
 
-  /** Incrementally index PayoutExecuted events so every paid contribution maps to its tx. */
+  /** Incrementally index PayoutSettled events so every paid contribution maps to its tx. */
   async syncPayouts(chunk = 10_000n) {
     const pc = this.clients.publicClient;
     const latest = await pc.getBlockNumber();
-    let from = this.lastScannedBlock + 1n;
-    if (from < 0n) from = 0n;
+    let from = this.lastScannedBlock + 1n < 0n ? 0n : this.lastScannedBlock + 1n;
     const found: Record<string, Hex> = {};
     while (from <= latest) {
       const to = from + chunk - 1n > latest ? latest : from + chunk - 1n;
-      const logs = await pc.getContractEvents({
-        address: this.registry,
-        abi: talentifyRegistryAbi,
-        eventName: "PayoutExecuted",
-        fromBlock: from,
-        toBlock: to,
-      });
+      const logs = await pc.getContractEvents({ address: this.registry, abi: talentifyRegistryAbi, eventName: "PayoutSettled", fromBlock: from, toBlock: to });
       for (const l of logs) found[(l.args as any).id] = l.transactionHash;
       this.lastScannedBlock = to;
       from = to + 1n;
@@ -281,34 +293,18 @@ export class Talentify {
     if (Object.keys(found).length) this.store.update((d) => Object.assign(d.payoutTx, found));
   }
 
-  // ───────────────────────────────────────────────────────── contributors
+  // ───────────────────────────────────────────────────────── contributors & Self Agent ID
 
-  async startVerification(address: Address) {
-    const existing = await this.contributorByAddress(address);
-    if (existing) return { alreadyVerified: true as const, contributor: existing };
-    const v = await this.identity.start(getAddress(address));
-    this.store.update((d) => (d.verifications[v.sessionId] = { address: getAddress(address), createdAt: Date.now() }));
-    return { alreadyVerified: false as const, provider: this.identity.name, ...v };
+  selfStatus(address: Address): Promise<SelfStatus> {
+    return this.self.status(getAddress(address));
   }
 
-  async completeVerification(sessionId: string, address: Address, githubHandle = "", proof?: unknown) {
-    const s = this.store.data.verifications[sessionId];
-    if (!s || s.address.toLowerCase() !== address.toLowerCase()) throw new AgentError("Unknown verification session", 404);
-    if (Date.now() - s.createdAt > 30 * 60_000) throw new AgentError("Verification session expired — start again", 410);
-    const id = await this.identity.complete(sessionId, getAddress(address), proof);
-    const result = await this.addContributor(id.selfAgentId, id.address, githubHandle);
-    this.store.update((d) => Object.assign(d.verifications[sessionId], { done: true, selfAgentId: id.selfAgentId }));
-    return result;
-  }
-
-  /** Register a contributor whose Self identity has been verified. */
-  async addContributor(selfAgentId: string, address: Address, githubHandle = "") {
-    if (!(await this.identity.isValid(selfAgentId))) throw new AgentError(`Self ID ${selfAgentId} is not valid`);
-    const handle = githubHandle.replace(/^@/, "").trim();
-    if (handle && !/^[a-zA-Z0-9-]{1,39}$/.test(handle)) throw new AgentError("Invalid GitHub handle");
-    const { hash } = await this.send(this.agent, "registerContributor", [selfAgentId, getAddress(address), handle]);
-    const contributor = await this.contributorBySelfId(selfAgentId);
-    return { txHash: hash, contributor: contributor! };
+  /** Verifier path (CLI): register someone whose identity the operator checked out-of-band. */
+  async addContributor(selfAgentId: string, address: Address, token: Token, githubHandle = "") {
+    const handle = cleanHandle(githubHandle);
+    const humanId = BigInt(keccak256(toHex(`verifier:${selfAgentId}`)));
+    const { hash } = await this.send(this.agent, "registerContributor", [selfAgentId, getAddress(address), token.address, handle, humanId]);
+    return { txHash: hash, contributor: (await this.contributorByAddress(address))! };
   }
 
   // ───────────────────────────────────────────────────────── contributions
@@ -321,136 +317,203 @@ export class Talentify {
     return hash;
   }
 
-  async resolveContributorKey(ref: string): Promise<Hex> {
-    if (/^0x[0-9a-fA-F]{40}$/.test(ref)) {
-      const c = await this.contributorByAddress(ref as Address);
-      if (!c) throw new AgentError(`No verified contributor with payout address ${ref}`, 404);
-      return c.key;
-    }
-    if (/^0x[0-9a-fA-F]{64}$/.test(ref)) return ref as Hex;
-    return keccak256(toHex(ref));
+  async resolveContributor(ref: string): Promise<ContributorDTO> {
+    let c: ContributorDTO | undefined;
+    if (/^0x[0-9a-fA-F]{40}$/.test(ref)) c = await this.contributorByAddress(ref as Address);
+    else if (/^0x[0-9a-fA-F]{64}$/.test(ref)) c = await this.getContributor(ref as Hex);
+    else if (ref.startsWith("@")) c = await this.contributorByGithub(ref.slice(1));
+    else c = await this.getContributor(keccak256(toHex(ref)));
+    if (!c) throw new AgentError(`No verified contributor matches ${ref}`, 404);
+    return c;
   }
 
-  /** Agent creates a contribution on the client's behalf (agent must be one of the client's approvers). */
-  async createContribution(client: Address, contributorRef: string, amountCngn: bigint, description: string, wallet = this.agent) {
-    const key = await this.resolveContributorKey(contributorRef);
+  /** Agent records work on the client's behalf (agent must be one of the client's approvers). */
+  async createContribution(
+    client: Address,
+    contributor: ContributorDTO,
+    amount: bigint,
+    description: string,
+    opts: { externalRef?: Hex; source?: NonNullable<ContributionDTO["source"]>; approve?: boolean } = {},
+  ) {
     const descHash = this.saveDescription(description);
-    const { hash, logs } = await this.send(wallet, "createContribution", [getAddress(client), key, amountCngn, descHash]);
+    const { hash, logs } = await this.send(this.agent, "createContribution", [getAddress(client), contributor.key, amount, descHash, opts.externalRef ?? zeroHash]);
     const [ev] = parseEventLogs({ abi: talentifyRegistryAbi, logs, eventName: "ContributionCreated" });
-    return { txHash: hash, id: ev.args.id as Hex };
+    const id = (ev.args as any).id as Hex;
+    if (opts.source) this.store.update((d) => (d.sources[id] = opts.source!));
+    if (opts.approve) await this.send(this.agent, "approveContribution", [id]);
+    return { txHash: hash, id };
   }
 
   async approveContribution(id: Hex, wallet = this.agent) {
-    const { hash } = await this.send(wallet, "approveContribution", [id]);
-    return { txHash: hash };
+    return { txHash: (await this.send(wallet, "approveContribution", [id])).hash };
   }
 
   async rejectContribution(id: Hex, wallet = this.agent) {
-    const { hash } = await this.send(wallet, "rejectContribution", [id]);
-    return { txHash: hash };
+    return { txHash: (await this.send(wallet, "rejectContribution", [id])).hash };
   }
 
-  // ───────────────────────────────────────────────────────── session & quotes
+  // ───────────────────────────────────────────────────────── quotes & sessions
 
-  checkSession(client: Address): Promise<SessionDTO> {
-    return this.session.check(getAddress(client));
-  }
-
-  async quote(amountCngn: bigint): Promise<QuoteDTO> {
-    if (amountCngn <= 0n) throw new AgentError("Amount must be positive");
-    const q = await this.fx.quoteExactOut(amountCngn);
-    const maxIn = q.amountIn + (q.amountIn * BigInt(this.cfg.maxSlippageBps) + 9_999n) / 10_000n;
-    const rate =
-      Number(formatUnits(q.amountOut, this.decimals.cngn)) / Number(formatUnits(q.amountIn - q.fee, this.decimals.usdt));
+  /** Indicative Textile price for paying `amount` of `token` — for previews and USD-denominated bounties. */
+  async quote(token: Token, amount: bigint): Promise<QuoteDTO> {
+    const p = await this.fx.preview({ buyToken: token, buyAmount: amount });
     return {
       provider: this.fx.name,
-      amountOutCngn: q.amountOut.toString(),
-      amountInUsdt: q.amountIn.toString(),
-      maxAmountInUsdt: maxIn.toString(),
-      feeUsdt: q.fee.toString(),
-      rate,
-      slippageBps: this.cfg.maxSlippageBps,
-      expiresAt: q.expiresAt,
-      fxData: q.fxData,
+      taker: zeroAddress,
+      buyToken: token.address,
+      buyAmount: p.buyAmount.toString(),
+      takerPays: p.takerPays.toString(),
+      feeUsdt: ((p.takerPays * 2n + 9_999n) / 10_002n).toString(),
+      rate: p.rate,
+      expiresAt: Math.floor(Date.now() / 1000) + 30,
+      reactor: this.cfg.addresses.textileReactor,
     };
   }
 
-  /**
-   * Client-side session setup for local/demo use (on mainnet the client signs this from the dashboard
-   * or via Altana): approve USDT, grant the agent a capped operator session, and make it an approver.
-   */
-  async createSession(clientWallet: Wallet, opts: { capUsdt: bigint; periodSeconds: number; expiresAt: number }) {
-    const pc = this.clients.publicClient;
-    const approveHash = await clientWallet.writeContract({
-      address: this.usdt, abi: erc20Abi, functionName: "approve", args: [this.registry, maxUint256],
-      dataSuffix: this.clients.dataSuffix,
-    });
-    await pc.waitForTransactionReceipt({ hash: approveHash });
-    const operator = this.agent.account.address;
-    const g = await this.send(clientWallet, "grantOperator", [operator, opts.capUsdt, BigInt(opts.periodSeconds), BigInt(opts.expiresAt)]);
-    const a = await this.send(clientWallet, "setApprover", [operator, true]);
-    return { approveTx: approveHash, grantTx: g.hash, approverTx: a.hash };
+  async usdToLocal(token: Token, usd: number): Promise<bigint> {
+    const p = await this.fx.preview({ buyToken: token, sellAmount: parseUnits(usd.toFixed(6), 6) });
+    return p.buyAmount;
+  }
+
+  sessionStatus(client: Address): Promise<SessionDTO> {
+    return this.wallet.status(getAddress(client));
   }
 
   // ───────────────────────────────────────────────────────── payouts
 
   /**
-   * Pre-flight every guardrail off-chain, then settle atomically on-chain. The registry re-checks
-   * status, verification, cap/expiry and exact delivery, so a stale off-chain view can only fail safe.
+   * Settle one or more approved contributions for a client in ONE transaction from the client's agent wallet:
+   * one Textile quote per currency (taker = the wallet), approve → swap → approve → settle × n → ERC-8004 feedback.
+   * Every guardrail is checked here first; the registry and the wallet re-check them on-chain.
    */
-  async executePayout(id: Hex): Promise<ReceiptDTO> {
-    if (this.inflight.has(id)) throw new AgentError("Payout already in progress for this contribution", 409);
-    this.limiter.take();
-    this.inflight.add(id);
+  async pay(ids: Hex[]): Promise<{ txHash: Hex; receipts: ReceiptDTO[] }> {
+    const unique = [...new Set(ids.map((i) => i.toLowerCase() as Hex))];
+    if (!unique.length) throw new AgentError("Nothing to pay");
+    for (const id of unique) if (this.inflight.has(id)) throw new AgentError("A payout is already in progress for one of these contributions", 409);
+    this.limiter.take(unique.length);
+    unique.forEach((id) => this.inflight.add(id));
     try {
-      const c = await this.getContribution(id);
-      if (c.status === "paid") throw new AgentError("Already paid — double payouts are impossible", 409);
-      if (c.status !== "approved") throw new AgentError(`Contribution is ${c.status}; only approved contributions are paid`, 409);
-      const who = c.contributor;
-      if (!who || who.status !== "active") throw new AgentError("Contributor is not an active verified contributor", 409);
-      if (!(await this.identity.isValid(who.selfAgentId))) throw new AgentError("Contributor's Self ID is no longer valid", 409);
+      const rows = await Promise.all(unique.map((id) => this.getContribution(id)));
+      const client = rows[0].client;
+      if (rows.some((r) => r.client.toLowerCase() !== client.toLowerCase())) throw new AgentError("A batch can only pay one client's contributions");
 
-      const [q, s] = await Promise.all([this.quote(BigInt(c.amountCngn)), this.checkSession(c.client)]);
-      const maxIn = BigInt(q.maxAmountInUsdt);
-      if (!s.active) throw new AgentError(`Client session inactive: ${s.reasons.join("; ") || "revoked or expired"}`, 403);
-      if (BigInt(s.remainingUsdt) < maxIn) {
-        throw new AgentError(`Payout needs up to ${formatUnits(maxIn, this.decimals.usdt)} USDT but only ${formatUnits(BigInt(s.remainingUsdt), this.decimals.usdt)} remains under the session cap`, 403);
+      // conditions i & ii: verified human, approved work
+      for (const r of rows) {
+        if (r.status === "paid") throw new AgentError(`${short(r.id)} is already paid — double payouts are impossible`, 409);
+        if (r.status !== "approved") throw new AgentError(`${short(r.id)} is ${r.status}; only approved work is paid`, 409);
+        const who = r.contributor;
+        if (!who || who.status !== "active") throw new AgentError(`${short(r.id)}: contributor is not active`, 409);
+        if (who.selfLinked) {
+          const s = await this.self.status(who.payoutAddress);
+          if (!s.fresh) throw new AgentError(`${who.githubHandle || who.selfAgentId}: Self proof has expired — they must refresh it in the Self app`, 409);
+        }
       }
-      if (BigInt(s.allowanceUsdt) < maxIn) throw new AgentError("Client USDT allowance to the registry is too low", 403);
-      if (BigInt(s.balanceUsdt) < maxIn) throw new AgentError("Client USDT balance is too low for this payout", 402);
-      if (q.expiresAt * 1000 < Date.now()) throw new AgentError("Quote expired before execution — retry", 409);
 
-      const { hash } = await this.send(this.agent, "executePayout", [id, maxIn, q.fxData]);
+      // condition iii: the budget allows it
+      const session = await this.wallet.status(client);
+      if (!session.active || !session.wallet) throw new AgentError(`Client agent wallet unavailable: ${session.reasons.join("; ") || "no active session"}`, 403);
+      const payer = session.wallet;
+
+      // condition iv: firm, taker-bound quotes — one per currency
+      const groups = new Map<string, { token: Token; rows: ContributionDTO[]; total: bigint; quote?: FxQuote }>();
+      for (const r of rows) {
+        const g = groups.get(r.token) ?? { token: this.token(r.token), rows: [], total: 0n };
+        g.rows.push(r);
+        g.total += BigInt(r.amount);
+        groups.set(r.token, g);
+      }
+      const signTakerProof = this.wallet.takerProofSigner?.(client);
+      for (const g of groups.values()) g.quote = await this.fx.quote({ taker: payer, buyToken: g.token, buyAmount: g.total, signTakerProof });
+      const totalPays = [...groups.values()].reduce((s, g) => s + g.quote!.takerPays, 0n);
+      if (BigInt(session.remainingUsdt) < totalPays) {
+        throw new AgentError(`Needs ${formatUnits(totalPays, 6)} USD₮ but only ${formatUnits(BigInt(session.remainingUsdt), 6)} remains under the session cap`, 403);
+      }
+      if (BigInt(session.balanceUsdt) < totalPays) throw new AgentError("Agent wallet USD₮ balance is too low for this payout", 402);
+
+      // split each quote's USD₮ across its contributions (for receipts and the per-human cap)
+      const usdtIn = new Map<string, bigint>();
+      for (const g of groups.values()) {
+        let left = g.quote!.takerPays;
+        g.rows.forEach((r, i) => {
+          const share = i === g.rows.length - 1 ? left : (g.quote!.takerPays * BigInt(r.amount)) / g.total;
+          usdtIn.set(r.id, share);
+          left -= share;
+        });
+      }
+      const cap = (await this.read("humanWeeklyCapUsdt")) as bigint;
+      if (cap > 0n) {
+        const perHuman = new Map<string, bigint>();
+        for (const r of rows) if (r.contributor!.humanId !== "0") perHuman.set(r.contributor!.humanId, (perHuman.get(r.contributor!.humanId) ?? 0n) + usdtIn.get(r.id)!);
+        for (const [human, need] of perHuman) {
+          const left = (await this.read("humanRemainingThisWeek", [BigInt(human)])) as bigint;
+          if (need > left) throw new AgentError(`A contributor would exceed the weekly per-person limit (${formatUnits(left, 6)} USD₮ left this week)`, 403);
+        }
+      }
+
+      // the batch
+      const calls: TxRequest[] = [];
+      const reactors = new Map<Address, bigint>();
+      for (const g of groups.values()) reactors.set(g.quote!.reactor, (reactors.get(g.quote!.reactor) ?? 0n) + g.quote!.takerPays);
+      for (const [reactor, amount] of reactors) {
+        const current = await this.clients.publicClient.readContract({ address: this.usdt.address, abi: erc20Abi, functionName: "allowance", args: [payer, reactor] });
+        if (current > 0n) calls.push(erc20Call(this.usdt.address, "approve", reactor, 0n)); // USD₮ requires reset-to-zero
+        calls.push(erc20Call(this.usdt.address, "approve", reactor, amount));
+      }
+      for (const g of groups.values()) calls.push(g.quote!.swap);
+      for (const g of groups.values()) calls.push(erc20Call(g.token.address, "approve", this.registry, g.total));
+      for (const r of rows) calls.push({ to: this.registry, data: encodeFunctionData({ abi: talentifyRegistryAbi, functionName: "settle", args: [r.id, usdtIn.get(r.id)!] }) });
+      const agentId = this.agentId();
+      if (agentId !== null && this.cfg.erc8004.feedback) {
+        calls.push(feedbackCall(this.cfg, agentId, {
+          token: [...groups.values()].map((g) => g.token.symbol).join("+"),
+          receiptUrl: `${this.cfg.webUrl}/receipt/${rows[0].id}`,
+          contributionIds: rows.map((r) => r.id),
+        }));
+      }
+
+      const expiry = Math.min(...[...groups.values()].map((g) => g.quote!.expiresAt));
+      if (expiry * 1000 < Date.now()) throw new AgentError("Quote expired before execution — retry", 409);
+
+      const txHash = await this.wallet.execute(client, calls);
+      await Promise.all([...groups.values()].map((g) => this.fx.submit(g.quote!, txHash)));
       this.store.update((d) => {
-        d.quotes[id] = q;
-        d.payoutTx[id] = hash;
+        for (const g of groups.values()) {
+          const q = toQuoteDTO(g.quote!);
+          for (const r of g.rows) {
+            d.quotes[r.id] = q;
+            d.payoutTx[r.id] = txHash;
+          }
+        }
+        d.batchSize[txHash] = rows.length;
       });
-      this.failures.delete(id);
-      return await this.receipt(hash);
+      rows.forEach((r) => this.failures.delete(r.id));
+      const receipts = await Promise.all(rows.map((r) => this.receipt(r.id)));
+      return { txHash, receipts };
     } finally {
-      this.inflight.delete(id);
+      unique.forEach((id) => this.inflight.delete(id));
     }
   }
 
   /** Receipt by payout tx hash or contribution id. */
   async receipt(ref: Hex): Promise<ReceiptDTO> {
-    let txHash = this.store.data.payoutTx[ref];
+    const key = ref.toLowerCase();
+    let txHash = this.store.data.payoutTx[key] ?? this.store.data.payoutTx[ref];
     if (!txHash) {
       await this.syncPayouts().catch(() => {});
-      txHash = this.store.data.payoutTx[ref] ?? ref;
+      txHash = this.store.data.payoutTx[key] ?? this.store.data.payoutTx[ref] ?? ref;
     }
     const pc = this.clients.publicClient;
     const r = await pc.getTransactionReceipt({ hash: txHash }).catch(() => null);
     if (!r) throw new AgentError(`No payout found for ${ref}`, 404);
-    const [ev] = parseEventLogs({ abi: talentifyRegistryAbi, logs: r.logs, eventName: "PayoutExecuted" });
+    const events = parseEventLogs({ abi: talentifyRegistryAbi, logs: r.logs, eventName: "PayoutSettled" });
+    const ev = events.find((e) => (e.args as any).id.toLowerCase() === key) ?? events[0];
     if (!ev) throw new AgentError(`Transaction ${txHash} is not a Talentify payout`, 404);
     const a = ev.args as any;
-    const [block, contributor] = await Promise.all([
-      pc.getBlock({ blockNumber: r.blockNumber }),
-      this.getContributor(a.contributorKey),
-    ]);
-    const raw: RawContribution = await this.read("getContribution", [a.id]);
-    const usdtSpent = a.usdtSpent as bigint;
+    const [block, contributor, raw] = await Promise.all([pc.getBlock({ blockNumber: r.blockNumber }), this.getContributor(a.contributorKey), this.read("getContribution", [a.id])]);
+    const token = this.token(a.token);
+    const usdtIn = a.usdtIn as bigint;
+    const feedback = parseEventLogs({ abi: erc8004Abi, logs: r.logs }).length > 0 || r.logs.some((l) => l.address.toLowerCase() === this.cfg.addresses.erc8004Reputation.toLowerCase());
+    const agentId = this.agentId();
     return {
       contributionId: a.id,
       txHash,
@@ -459,25 +522,29 @@ export class Talentify {
       blockNumber: r.blockNumber.toString(),
       timestamp: Number(block.timestamp),
       client: a.client,
-      executor: a.executor,
+      payer: a.payer,
       contributor: {
         selfAgentId: contributor?.selfAgentId ?? "",
         payoutAddress: a.payoutAddress,
         githubHandle: contributor?.githubHandle ?? "",
+        selfLinked: contributor?.selfLinked ?? false,
       },
-      amountCngn: (a.amountCngn as bigint).toString(),
-      usdtSpent: usdtSpent.toString(),
-      effectiveRate:
-        Number(formatUnits(a.amountCngn, this.decimals.cngn)) / Number(formatUnits(usdtSpent, this.decimals.usdt)),
-      quote: this.store.data.quotes[a.id],
+      token: a.token,
+      amount: (a.amount as bigint).toString(),
+      usdtIn: usdtIn.toString(),
+      effectiveRate: usdtIn > 0n ? Number(formatUnits(a.amount, token.decimals)) / Number(formatUnits(usdtIn, 6)) : 0,
+      quote: this.store.data.quotes[a.id.toLowerCase()] ?? this.store.data.quotes[a.id],
+      batchSize: events.length,
+      reputation: feedback && agentId !== null ? { agentId: agentId.toString(), value: 100 } : undefined,
       attributionTag: bytes32ToTag(a.attributionTag),
       description: this.store.data.descriptions[raw.descriptionHash],
+      source: this.store.data.sources[a.id.toLowerCase()] ?? this.store.data.sources[a.id],
     };
   }
 
   // ───────────────────────────────────────────────────────── autopilot
 
-  /** Poll for approved contributions and settle them, with per-id exponential backoff on failure. */
+  /** Settle approved work: one batch per client (payroll), falling back to one-by-one if a batch fails. */
   startAutopilot(log: (msg: string) => void = console.log) {
     if (!this.cfg.autopay || !this.clients.agent) return () => {};
     let running = false;
@@ -485,18 +552,29 @@ export class Talentify {
       if (running) return;
       running = true;
       try {
-        const approved = await this.listContributions({ status: "approved" });
-        for (const c of approved) {
+        const approved = (await this.listContributions({ status: "approved" })).filter((c) => {
           const f = this.failures.get(c.id);
-          if (f && f.nextAt > Date.now()) continue;
+          return !f || f.nextAt <= Date.now();
+        });
+        const byClient = new Map<string, ContributionDTO[]>();
+        for (const c of approved) byClient.set(c.client, [...(byClient.get(c.client) ?? []), c]);
+        for (const rows of byClient.values()) {
+          const batch = rows.slice(0, 10);
           try {
-            const r = await this.executePayout(c.id);
-            log(`✓ paid ${formatUnits(BigInt(r.amountCngn), this.decimals.cngn)} cNGN → ${r.contributor.selfAgentId} (${r.txHash})`);
+            const r = await this.pay(batch.map((b) => b.id));
+            log(`✓ settled ${batch.length} payout(s) in one tx ${r.txHash}`);
           } catch (e) {
-            const count = (f?.count ?? 0) + 1;
-            const reason = explain(e);
-            this.failures.set(c.id, { count, reason, nextAt: Date.now() + Math.min(300_000, 5_000 * 2 ** count) });
-            if (!f || f.reason !== reason) log(`… holding ${c.id.slice(0, 10)}: ${reason}`);
+            if (batch.length === 1) this.hold(batch[0].id, explain(e), log);
+            else {
+              for (const b of batch) {
+                try {
+                  const r = await this.pay([b.id]);
+                  log(`✓ settled ${short(b.id)} (${r.txHash})`);
+                } catch (e2) {
+                  this.hold(b.id, explain(e2), log);
+                }
+              }
+            }
           }
         }
       } catch (e) {
@@ -510,74 +588,276 @@ export class Talentify {
     return () => clearInterval(timer);
   }
 
+  private hold(id: Hex, reason: string, log: (m: string) => void) {
+    const f = this.failures.get(id);
+    const count = (f?.count ?? 0) + 1;
+    this.failures.set(id, { count, reason, nextAt: Date.now() + Math.min(300_000, 5_000 * 2 ** count) });
+    if (!f || f.reason !== reason) log(`… holding ${short(id)}: ${reason}`);
+  }
+
   heldPayouts() {
     return Object.fromEntries([...this.failures].map(([id, f]) => [id, { reason: f.reason, retryAt: f.nextAt }]));
+  }
+
+  // ───────────────────────────────────────────────────────── GitHub: pay on merge
+
+  async connectRepo(client: Address, repo: string, signature: Hex) {
+    const full = repo.trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "");
+    if (!/^[\w.-]+\/[\w.-]+$/.test(full)) throw new AgentError("Repo must look like owner/name");
+    const ok = await verifyMessage({ address: getAddress(client), message: MESSAGES.connectRepo(full, client), signature });
+    if (!ok) throw new AgentError("Signature does not match the client wallet", 401);
+    if (!(await this.read("isApprover", [getAddress(client), this.agentAddress]))) {
+      throw new AgentError("Make the Talentify agent an approver first (it records bounties on merge)", 409);
+    }
+    this.store.update((d) => (d.repos[full.toLowerCase()] = { client: getAddress(client), connectedAt: Date.now() }));
+    return { repo: full, client: getAddress(client), webhookUrl: `${this.cfg.publicUrl}/webhooks/github`, secretConfigured: !!this.cfg.github.webhookSecret };
+  }
+
+  reposOf(client: Address) {
+    return Object.entries(this.store.data.repos)
+      .filter(([, v]) => v.client.toLowerCase() === client.toLowerCase())
+      .map(([repo, v]) => ({ repo, connectedAt: v.connectedAt }));
+  }
+
+  /** A merged PR with a `bounty:` label becomes an approved contribution; autopilot pays it. */
+  async handlePullRequest(ev: PullRequestEvent) {
+    const pr = ev.pull_request;
+    if (ev.action !== "closed" || !pr.merged) return { handled: false, reason: "not a merge" };
+    const repo = ev.repository.full_name.toLowerCase();
+    const link = this.store.data.repos[repo];
+    if (!link) return { handled: false, reason: `repo ${repo} is not connected to a client` };
+    const bounty = parseBounty(pr.labels);
+    if (!bounty) return { handled: false, reason: "no bounty label" };
+    const contributor = await this.contributorByGithub(pr.user.login);
+    if (!contributor) return { handled: false, reason: `@${pr.user.login} is not a verified Talentify contributor` };
+
+    const externalRef = keccak256(toHex(`github:${repo}#${pr.number}`));
+    const existing = (await this.read("contributionByRef", [link.client, externalRef])) as Hex;
+    if (existing !== zeroHash) return { handled: false, reason: "already recorded", id: existing };
+
+    const token = this.token(contributor.payoutToken);
+    let amount: bigint;
+    if (bounty.kind === "usd") amount = await this.usdToLocal(token, bounty.usd);
+    else {
+      if (bounty.symbol && this.tokenBySymbol(bounty.symbol)?.address !== token.address) {
+        return { handled: false, reason: `bounty is in ${bounty.symbol}, but @${pr.user.login} is paid in ${token.symbol} — use a $ amount` };
+      }
+      amount = parseUnits(bounty.amount, token.decimals);
+    }
+
+    const signal = await this.signalFor(pr.user.login, link.client);
+    const created = await this.createContribution(link.client, contributor, amount, `${pr.title} (${ev.repository.full_name}#${pr.number})`, {
+      externalRef,
+      source: { kind: "github", repo: ev.repository.full_name, number: pr.number, url: pr.html_url, author: pr.user.login },
+      approve: signal.ok,
+    });
+    return { handled: true, id: created.id, approved: signal.ok, amount: amount.toString(), token: token.symbol, signal };
+  }
+
+  /** Contributor signal (#7): bought over x402 from the client's wallet session when configured. */
+  async signalFor(handle: string, client?: Address) {
+    const cached = this.store.data.signals[handle.toLowerCase()];
+    if (cached && Date.now() - cached.checkedAt < 6 * 3_600_000) return cached;
+    const paidFetch =
+      this.cfg.x402.lookupUrl && client && this.wallet.fetchPaid ? (url: string) => this.wallet.fetchPaid!(client, url) : undefined;
+    const signal = await githubSignal(handle, { minAccountAgeDays: this.cfg.github.minAccountAgeDays, token: this.cfg.github.token, paidFetch, lookupUrl: this.cfg.x402.lookupUrl });
+    this.store.update((d) => (d.signals[handle.toLowerCase()] = signal));
+    return signal;
+  }
+
+  // ───────────────────────────────────────────────────────── x402 claims from Self-verified agents
+
+  async setClaims(client: Address, enabled: boolean, signature: Hex) {
+    const ok = await verifyMessage({ address: getAddress(client), message: MESSAGES.claims(enabled, client), signature });
+    if (!ok) throw new AgentError("Signature does not match the client wallet", 401);
+    this.store.update((d) => (d.claimClients[client.toLowerCase()] = { enabled, updatedAt: Date.now() }));
+    return { client, enabled };
+  }
+
+  claimsEnabled(client: Address) {
+    return !!this.store.data.claimClients[client.toLowerCase()]?.enabled;
+  }
+
+  /**
+   * A Self-verified agent (already paid its x402 fee) submits work for a client. Self decides who is served
+   * (verified, fresh proof, registered contributor) and limits it (claims per human per day).
+   */
+  async claim(agent: SelfStatus, body: { client: string; amount: string; description: string; ref?: string }) {
+    const client = getAddress(body.client);
+    if (!this.claimsEnabled(client)) throw new AgentError("This client is not accepting agent claims", 403);
+    const contributor = await this.contributorByAddress(agent.address);
+    if (!contributor || !contributor.selfLinked) throw new AgentError("Register as a Talentify contributor with this Self agent first", 403);
+    const day = Date.now() - 86_400_000;
+    const log = (this.store.data.claimLog[agent.humanId] ?? []).filter((t) => t > day);
+    if (log.length >= this.cfg.claimsPerHumanPerDay) throw new AgentError(`Limit reached: ${this.cfg.claimsPerHumanPerDay} claims per person per day`, 429);
+    const token = this.token(contributor.payoutToken);
+    const amount = parseUnits(body.amount, token.decimals);
+    const created = await this.createContribution(client, contributor, amount, body.description, {
+      externalRef: body.ref ? keccak256(toHex(`claim:${body.ref}`)) : undefined,
+      source: { kind: "claim", agent: agent.address },
+    });
+    this.store.update((d) => (d.claimLog[agent.humanId] = [...log, Date.now()]));
+    return { id: created.id, status: "pending", token: token.symbol, amount: amount.toString() };
+  }
+
+  // ───────────────────────────────────────────────────────── CSV payroll
+
+  /**
+   * `recipient,amount,description` per line. recipient: @github, 0xaddress or Self ID. amount: in the
+   * contributor's currency, or `$25` for USD at Textile's price. Signed by the client; one batch tx.
+   */
+  async payrollFromCsv(client: Address, csv: string, signature: Hex) {
+    const ok = await verifyMessage({ address: getAddress(client), message: MESSAGES.payroll(client, keccak256(toHex(csv))), signature });
+    if (!ok) throw new AgentError("Signature does not match the client wallet", 401);
+    const lines = csv.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^recipient\s*,/i.test(l));
+    if (!lines.length || lines.length > 25) throw new AgentError("CSV must have 1–25 rows");
+    const parsed = await Promise.all(
+      lines.map(async (line, i) => {
+        const [who, amt, ...rest] = line.split(",").map((s) => s.trim());
+        if (!who || !amt) throw new AgentError(`Row ${i + 1}: expected recipient,amount,description`);
+        const contributor = await this.resolveContributor(who);
+        const token = this.token(contributor.payoutToken);
+        const amount = amt.startsWith("$") ? await this.usdToLocal(token, Number(amt.slice(1))) : parseUnits(amt.replace(/[_,\s]/g, ""), token.decimals);
+        return { contributor, amount, description: rest.join(",") || "Payroll" };
+      }),
+    );
+    const ids: Hex[] = [];
+    for (const p of parsed) ids.push((await this.createContribution(client, p.contributor, p.amount, p.description, { source: { kind: "csv" }, approve: true })).id);
+    const paid = await this.pay(ids);
+    return { ids, txHash: paid.txHash, receipts: paid.receipts };
   }
 
   // ───────────────────────────────────────────────────────── ERC-8004
 
   registrationFile() {
-    return registrationFile(this.cfg, this.agentAddress);
+    return registrationFile(this.cfg, this.agentAddress, this.agentId()?.toString() ?? null);
   }
 
-  async registerAgent(tokenURI = `${this.cfg.publicUrl}/.well-known/agent-registration.json`) {
-    const r = await registerAgent(this.clients, this.cfg, tokenURI);
-    this.store.update((d) => (d.agentRegistration = { agentId: r.agentId.toString(), txHash: r.txHash, registry: r.registry, tokenURI }));
+  async registerAgent(agentURI = `${this.cfg.publicUrl}/.well-known/agent-registration.json`) {
+    const r = await registerAgent(this.clients, this.cfg, agentURI);
+    this.store.update((d) => (d.agentRegistration = { agentId: r.agentId.toString(), txHash: r.txHash, registry: r.registry, agentURI }));
     return r;
   }
 
   // ───────────────────────────────────────────────────────── local demo
 
-  /** Seeds a fresh local chain with a funded client, three verified contributors and contributions in every state. */
+  /** Local only: the client-side wallet setup a real client does with Altana (create, grant, fund, set payer). */
+  async setupLocalClient(clientKey: Hex, opts: { capUsdt: bigint; fundUsdt: bigint; days: number }) {
+    if (!this.cfg.local || !this.cfg.addresses.walletFactory) throw new AgentError("Local wallets exist only on the local chain");
+    const c = this.clients.makeWallet(clientKey);
+    const pc = this.clients.publicClient;
+    const tx = async (p: Promise<Hex>) => pc.waitForTransactionReceipt({ hash: await p });
+    const factory = this.cfg.addresses.walletFactory;
+    await tx(c.writeContract({ address: factory, abi: mockAgentWalletFactoryAbi, functionName: "create", dataSuffix: this.clients.dataSuffix }));
+    const wallet = await pc.readContract({ address: factory, abi: mockAgentWalletFactoryAbi, functionName: "walletOf", args: [c.account.address] });
+    await tx(c.writeContract({
+      address: wallet, abi: mockAgentWalletAbi, functionName: "grantSession", dataSuffix: this.clients.dataSuffix,
+      args: [this.agent.account.address, BigInt(Math.floor(Date.now() / 1000) + opts.days * 86_400), this.sessionAllowlist(), this.usdt.address, opts.capUsdt, 7n * 86_400n],
+    }));
+    await tx(c.writeContract({ address: this.usdt.address, abi: mockErc20Abi, functionName: "mint", args: [wallet, opts.fundUsdt] }));
+    await this.send(c, "setPayer", [wallet]);
+    await this.send(c, "setApprover", [this.agent.account.address, true]);
+    return { client: c.account.address, wallet };
+  }
+
+  /** Contracts the agent's session may call: USD₮, the Textile reactor, the payout stablecoins, the registry, ERC-8004 reputation. */
+  sessionAllowlist(): Address[] {
+    return [this.usdt.address, this.cfg.addresses.textileReactor, ...this.tokens.map((t) => t.address), this.registry, this.cfg.addresses.erc8004Reputation];
+  }
+
+  /** Seeds a fresh local chain: client + agent wallet, ERC-8004 identity, Self-verified contributors in four currencies,
+   *  a connected GitHub repo with a merged bounty, a payroll batch and contributions in every state. */
   async seedLocal(log: (m: string) => void = console.log) {
     if (!this.cfg.local) throw new AgentError("seed-local only runs against the local chain (31337)");
-    const client = this.clients.makeWallet(ANVIL_KEYS.client);
-    const pc = this.clients.publicClient;
+    const usd = (n: number) => BigInt(Math.round(n * 1e6));
 
-    const mint = await client.writeContract({
-      address: this.usdt, abi: mockErc20Abi, functionName: "mint",
-      args: [client.account.address, 5_000n * 10n ** BigInt(this.decimals.usdt)],
-    });
-    await pc.waitForTransactionReceipt({ hash: mint });
-    log(`client ${client.account.address} funded with 5,000 mock USDT`);
+    const { client, wallet } = await this.setupLocalClient(ANVIL_KEYS.client, { capUsdt: usd(500), fundUsdt: usd(2_000), days: 30 });
+    log(`client ${client} · agent wallet ${wallet} · $500/week session · funded $2,000`);
 
-    await this.createSession(client, {
-      capUsdt: 500n * 10n ** BigInt(this.decimals.usdt),
-      periodSeconds: 7 * 86_400,
-      expiresAt: Math.floor(Date.now() / 1000) + 30 * 86_400,
-    });
-    log("session granted: $500/week cap, 30-day expiry, agent set as approver");
-
-    const people = [
-      { key: ANVIL_KEYS.contributors[0], gh: "demo-adaeze" },
-      { key: ANVIL_KEYS.contributors[1], gh: "demo-tunde" },
-      { key: ANVIL_KEYS.contributors[2], gh: "" },
-    ];
-    const keys: Hex[] = [];
-    for (const p of people) {
-      const addr = this.clients.makeWallet(p.key).account.address;
-      const existing = await this.contributorByAddress(addr);
-      if (existing) { keys.push(existing.key); continue; }
-      const v = await this.startVerification(addr);
-      if (v.alreadyVerified) continue;
-      const { contributor } = await this.completeVerification(v.sessionId, addr, p.gh);
-      keys.push(contributor.key);
-      log(`verified contributor ${contributor.selfAgentId} → ${addr}`);
+    if (this.agentId() === null) {
+      const r = await this.registerAgent();
+      log(`ERC-8004 agent #${r.agentId} registered`);
     }
 
-    const ngn = (n: number) => BigInt(n) * 10n ** BigInt(this.decimals.cngn);
-    const c = client.account.address;
-    await this.createContribution(c, keys[0], ngn(45_000), "Translate onboarding docs to Yoruba");
-    const r = await this.createContribution(c, keys[2], ngn(12_000), "Duplicate bounty submission");
-    await this.rejectContribution(r.id);
-    const p1 = await this.createContribution(c, keys[1], ngn(77_500), "Fix WalletConnect reconnect bug (#42)");
-    await this.approveContribution(p1.id);
-    const p2 = await this.createContribution(c, keys[0], ngn(31_000), "Landing page copy review");
-    await this.approveContribution(p2.id);
-    log("contributions: 1 pending, 1 rejected, 2 approved");
+    const people = [
+      { key: ANVIL_KEYS.adaeze, gh: "demo-adaeze", token: "cngn" },
+      { key: ANVIL_KEYS.tunde, gh: "demo-tunde", token: "cngn" },
+      { key: ANVIL_KEYS.valentina, gh: "demo-valentina", token: "wars" },
+      { key: ANVIL_KEYS.putri, gh: "demo-putri", token: "idrx" },
+    ] as const;
+    const byGh: Record<string, ContributorDTO> = {};
+    for (const p of people) {
+      const w = this.clients.makeWallet(p.key);
+      let c = await this.contributorByAddress(w.account.address);
+      if (!c) {
+        await this.self.simulateRegistration(w.account.address);
+        await this.send(w, "registerSelfAgent", [this.tokenBySymbol(p.token)!.address, p.gh]);
+        c = (await this.contributorByAddress(w.account.address))!;
+        log(`Self-verified ${p.gh} (${c.selfAgentId}) · paid in ${this.tokenBySymbol(p.token)!.symbol}`);
+      }
+      byGh[p.gh] = c;
+    }
 
-    const receipt = await this.executePayout(p2.id);
-    log(`paid ₦31,000 → ${receipt.contributor.selfAgentId} for $${formatUnits(BigInt(receipt.usdtSpent), this.decimals.usdt)} (tx ${receipt.txHash})`);
-    return { client: c };
+    const ngn = (n: number) => parseUnits(String(n), 6);
+    await this.createContribution(client, byGh["demo-adaeze"], ngn(45_000), "Translate onboarding docs to Yoruba");
+    const rej = await this.createContribution(client, byGh["demo-tunde"], ngn(12_000), "Duplicate bounty submission");
+    await this.rejectContribution(rej.id);
+
+    const single = await this.createContribution(client, byGh["demo-adaeze"], ngn(31_000), "Landing page copy review", { approve: true });
+    const s = await this.pay([single.id]);
+    log(`paid ₦31,000 → demo-adaeze (${s.txHash})`);
+
+    const a = await this.createContribution(client, byGh["demo-tunde"], ngn(77_500), "Fix WalletConnect reconnect bug", { approve: true });
+    const b = await this.createContribution(client, byGh["demo-valentina"], parseUnits("25000", 18), "Spanish localisation of the dashboard", { approve: true });
+    const batch = await this.pay([a.id, b.id]);
+    log(`payroll: ₦77,500 + ARS 25,000 in one tx (${batch.txHash})`);
+
+    const repo = "talentify-demo/website";
+    const c = this.clients.makeWallet(ANVIL_KEYS.client);
+    const sig = await c.signMessage({ message: MESSAGES.connectRepo(repo, client) });
+    await this.connectRepo(client, repo, sig);
+    const gh = await this.handlePullRequest({
+      action: "closed",
+      repository: { full_name: repo },
+      pull_request: { number: 7, title: "Add Bahasa Indonesia translations", html_url: `https://github.com/${repo}/pull/7`, merged: true, merged_at: new Date().toISOString(), user: { login: "demo-putri" }, labels: [{ name: "bounty:$15" }] },
+    });
+    log(`GitHub ${repo}#7 merged with bounty:$15 → ${gh.handled ? `contribution ${short(gh.id as Hex)} (${gh.approved ? "approved" : "pending: " + (gh as any).signal?.reason})` : gh.reason}`);
+    if (gh.handled && !gh.approved) await this.approveContribution(gh.id as Hex);
+    if (gh.handled) {
+      const p = await this.pay([gh.id as Hex]);
+      log(`paid demo-putri in IDRX for the merged PR (${p.txHash})`);
+    }
+
+    const sig2 = await c.signMessage({ message: MESSAGES.claims(true, client) });
+    await this.setClaims(client, true, sig2);
+    log("client accepts x402 claims from Self-verified agents");
+    return { client, wallet };
   }
 }
+
+function erc20Call(token: Address, fn: "approve", spender: Address, amount: bigint): TxRequest {
+  return { to: token, data: encodeFunctionData({ abi: erc20Abi, functionName: fn, args: [spender, amount] }) };
+}
+
+function toQuoteDTO(q: FxQuote): QuoteDTO {
+  return {
+    provider: q.provider,
+    rfqId: q.rfqId,
+    taker: q.taker,
+    buyToken: q.buyToken,
+    buyAmount: q.buyAmount.toString(),
+    takerPays: q.takerPays.toString(),
+    feeUsdt: q.fee.toString(),
+    rate: q.rate,
+    expiresAt: q.expiresAt,
+    reactor: q.reactor,
+  };
+}
+
+function cleanHandle(h: string) {
+  const handle = h.replace(/^@/, "").trim();
+  if (handle && !/^[a-zA-Z0-9-]{1,39}$/.test(handle)) throw new AgentError("Invalid GitHub handle");
+  return handle;
+}
+
+const short = (id: string) => `${id.slice(0, 10)}…`;
