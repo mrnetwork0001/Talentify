@@ -81,6 +81,9 @@ export function Seal({ text, children, size = 96, className }: { text: string; c
   const id = `seal-${text.replace(/[^a-z]/gi, "").slice(0, 16)}-${size}`;
   const c = size / 2;
   const r = c - 9;
+  const circ = 2 * Math.PI * r;
+  const unit = (text.length + 3) * size * 0.085 * 0.62; // approx. mono advance of "TEXT · "
+  const reps = Math.max(1, Math.floor(circ / (unit * 1.25)));
   return (
     <div className={cx("relative shrink-0", className)} style={{ width: size, height: size }}>
       <svg viewBox={`0 0 ${size} ${size}`} width={size} height={size} className="absolute inset-0" aria-hidden>
@@ -89,8 +92,11 @@ export function Seal({ text, children, size = 96, className }: { text: string; c
         </defs>
         <circle cx={c} cy={c} r={c - 1} fill="none" stroke="currentColor" strokeWidth="1" />
         <circle cx={c} cy={c} r={c - 16} fill="none" stroke="currentColor" strokeWidth="0.75" />
-        <text fontFamily="var(--font-mono)" fontSize={size * 0.085} letterSpacing="2.2" fill="currentColor">
-          <textPath href={`#${id}`} startOffset="0">{`${text} · `.repeat(3)}</textPath>
+        <text fontFamily="var(--font-mono)" fontSize={size * 0.085} fill="currentColor">
+          {/* repeat to fill the ring, then stretch spacing so the join is seamless */}
+          <textPath href={`#${id}`} startOffset="0" textLength={circ - 1} lengthAdjust="spacing">
+            {`${text} · `.repeat(reps)}
+          </textPath>
         </text>
       </svg>
       <div className="absolute inset-[18px] grid place-items-center">
@@ -113,7 +119,7 @@ export function Stamp({ children, tone = "ink", rotate = -6, className, animate,
   );
 }
 
-export function Microprint({ text = "TALENTIFY VERIFIED TALENT PAYOUT · CELO · cNGN · ", className }: { text?: string; className?: string }) {
+export function Microprint({ text = "TALENTIFY VERIFIED TALENT PAYOUT · CELO · NGN · IDR · ARS · BRL · MXN · COP · ", className }: { text?: string; className?: string }) {
   // contain: size keeps the long line from inflating grid/flex min-content widths
   return <div className={cx("microprint [contain:inline-size]", className)} aria-hidden>{text.repeat(40)}</div>;
 }
@@ -132,10 +138,21 @@ function under1000(n: number): string {
   return parts.join(" and ");
 }
 
-/** 31000 → "Thirty-one thousand Naira only" — the amount-in-words line on a cheque. */
-export function nairaInWords(amount: number): string {
+const CURRENCY_WORDS: Record<string, string> = {
+  NGN: "Naira",
+  IDR: "Rupiah",
+  ARS: "Argentine pesos",
+  BRL: "Brazilian reais",
+  MXN: "Mexican pesos",
+  COP: "Colombian pesos",
+  USD: "US dollars",
+};
+
+/** 31000, "NGN" → "Thirty-one thousand Naira only" — the amount-in-words line on a cheque. */
+export function amountInWords(amount: number, currency = "NGN"): string {
   const n = Math.floor(amount);
-  if (n === 0) return "Zero Naira only";
+  const unit = CURRENCY_WORDS[currency] ?? currency;
+  if (n === 0) return `Zero ${unit} only`;
   const scales: [number, string][] = [[1e9, "billion"], [1e6, "million"], [1e3, "thousand"], [1, ""]];
   let rem = n;
   const words: string[] = [];
@@ -147,8 +164,11 @@ export function nairaInWords(amount: number): string {
     }
   }
   const s = words.join(" ");
-  return `${s.charAt(0).toUpperCase()}${s.slice(1)} Naira only`;
+  return `${s.charAt(0).toUpperCase()}${s.slice(1)} ${unit} only`;
 }
+
+/** @deprecated use amountInWords */
+export const nairaInWords = (amount: number) => amountInWords(amount, "NGN");
 
 /** 0x72a8d73f… → "TF 72A8·D73F·21B6" */
 export function serial(id?: string) {
