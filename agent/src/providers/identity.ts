@@ -1,64 +1,83 @@
-import { keccak256, toHex, type Address } from "viem";
-import type { Config } from "../config.ts";
+import { keccak256, padHex, recoverMessageAddress, toHex, type Address, type Hex } from "viem";
+import { computeSigningMessage } from "@selfxyz/agent-sdk";
+import { mockSelfAgentRegistryAbi } from "@talentify/shared";
+import type { Clients } from "../chain.ts";
 
-export interface VerificationStart {
-  sessionId: string;
-  /** Data the web app needs to render the verification step (e.g. Self QR config). */
-  client: Record<string, unknown>;
-}
+/** The read side of Self's Agent ID registry, shared by mainnet and the local stand-in. */
+const selfRegistryAbi = [
+  { type: "function", name: "getAgentId", stateMutability: "view", inputs: [{ name: "agentKey", type: "bytes32" }], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "isVerifiedAgent", stateMutability: "view", inputs: [{ name: "agentKey", type: "bytes32" }], outputs: [{ type: "bool" }] },
+  { type: "function", name: "isProofFresh", stateMutability: "view", inputs: [{ name: "agentId", type: "uint256" }], outputs: [{ type: "bool" }] },
+  { type: "function", name: "getHumanNullifier", stateMutability: "view", inputs: [{ name: "agentId", type: "uint256" }], outputs: [{ type: "uint256" }] },
+] as const;
 
-export interface VerifiedIdentity {
-  selfAgentId: string;
+export interface SelfStatus {
   address: Address;
-}
-
-export interface IdentityProvider {
-  readonly name: string;
-  start(address: Address): Promise<VerificationStart>;
-  /** Validate a completed verification. Only the resulting ID is kept — never document data. */
-  complete(sessionId: string, address: Address, proof?: unknown): Promise<VerifiedIdentity>;
-  /** Re-check an ID is still valid right before paying it. */
-  isValid(selfAgentId: string): Promise<boolean>;
-}
-
-/** Local/demo identity: every address that completes the flow gets a deterministic mock Self ID. */
-export class MockIdentity implements IdentityProvider {
-  readonly name = "mock-self";
-
-  async start(address: Address): Promise<VerificationStart> {
-    const sessionId = keccak256(toHex(`${address}:${Date.now()}:${Math.random()}`)).slice(0, 18);
-    return { sessionId, client: { mode: "mock", note: "Simulated Self verification — local only" } };
-  }
-
-  async complete(_sessionId: string, address: Address): Promise<VerifiedIdentity> {
-    const id = keccak256(toHex(address.toLowerCase())).slice(2, 14);
-    return { selfAgentId: `self:mock-${id}`, address };
-  }
-
-  async isValid(selfAgentId: string): Promise<boolean> {
-    return selfAgentId.length > 0;
-  }
+  agentKey: Hex;
+  agentId: string;
+  registered: boolean;
+  verified: boolean;
+  fresh: boolean;
+  humanId: string;
 }
 
 /**
- * Self.xyz verification.
- *
- * PENDING SPONSOR DOCS: confirm whether contributors use Self passport verification
- * (@selfxyz/qrcode + backend verifier) or Self Agent ID, and its exact verification API.
- * `start` will return the QR / deep-link config, `complete` will verify the proof server-side
- * and derive the stable ID (nullifier / agent id), `isValid` will check revocation.
+ * Self Agent ID, checked straight against the registry contract — the same check TalentifyRegistry makes
+ * on-chain when a contributor self-registers and again at every payout.
  */
-export class SelfIdentity implements IdentityProvider {
-  readonly name = "self";
-  constructor(private cfg: Config) {}
+export class SelfAgentId {
+  readonly name: string;
+  constructor(private clients: Clients, private registry: Address, private local: boolean) {
+    this.name = local ? "self-agent-id-local" : "self-agent-id";
+  }
 
-  async start(_address: Address): Promise<VerificationStart> {
-    throw new Error("Self verification pending sponsor docs — see agent/src/providers/identity.ts");
+  static agentKey(address: Address): Hex {
+    return padHex(address.toLowerCase() as Hex, { size: 32 });
   }
-  async complete(): Promise<VerifiedIdentity> {
-    throw new Error("Self verification pending sponsor docs — see agent/src/providers/identity.ts");
+
+  async status(address: Address): Promise<SelfStatus> {
+    const pc = this.clients.publicClient;
+    const agentKey = SelfAgentId.agentKey(address);
+    const agentId = await pc.readContract({ address: this.registry, abi: selfRegistryAbi, functionName: "getAgentId", args: [agentKey] });
+    if (agentId === 0n) return { address, agentKey, agentId: "0", registered: false, verified: false, fresh: false, humanId: "0" };
+    const [verified, fresh, humanId] = await Promise.all([
+      pc.readContract({ address: this.registry, abi: selfRegistryAbi, functionName: "isVerifiedAgent", args: [agentKey] }),
+      pc.readContract({ address: this.registry, abi: selfRegistryAbi, functionName: "isProofFresh", args: [agentId] }),
+      pc.readContract({ address: this.registry, abi: selfRegistryAbi, functionName: "getHumanNullifier", args: [agentId] }),
+    ]);
+    return { address, agentKey, agentId: agentId.toString(), registered: true, verified, fresh, humanId: humanId.toString() };
   }
-  async isValid(): Promise<boolean> {
-    throw new Error("Self verification pending sponsor docs — see agent/src/providers/identity.ts");
+
+  /**
+   * Verify a request signed by a Self agent (x-self-agent-* headers), using the SDK's own signing message.
+   * Returns the agent's on-chain status; the caller decides whether to serve, pay or limit it.
+   */
+  async verifyRequest(req: { address?: string; signature?: string; timestamp?: string; method: string; url: string; body?: string }) {
+    if (!req.address || !req.signature || !req.timestamp) return { ok: false as const, error: "Missing x-self-agent-* headers" };
+    const age = Date.now() - Number(req.timestamp);
+    if (!Number.isFinite(age) || age > 5 * 60_000 || age < -60_000) return { ok: false as const, error: "Stale or future timestamp" };
+    const message = computeSigningMessage(req.timestamp, req.method, req.url, req.body) as Hex;
+    const signer = await recoverMessageAddress({ message: { raw: message }, signature: req.signature as Hex });
+    if (signer.toLowerCase() !== req.address.toLowerCase()) return { ok: false as const, error: "Signature does not match agent address" };
+    const status = await this.status(signer);
+    if (!status.verified) return { ok: false as const, error: "Not a Self-verified agent", status };
+    if (!status.fresh) return { ok: false as const, error: "Self proof expired", status };
+    return { ok: true as const, status };
+  }
+
+  /** Local only: stand in for the Self app, registering an agent with a human nullifier and a 90-day proof. */
+  async simulateRegistration(agentAddress: Address, humanSeed?: string) {
+    if (!this.local) throw new Error("Simulated Self registration is local-only — use the Self app on mainnet");
+    const agent = this.clients.agent;
+    if (!agent) throw new Error("Agent key not configured");
+    const nullifier = BigInt(keccak256(toHex(`human:${humanSeed ?? agentAddress.toLowerCase()}`)));
+    const hash = await agent.writeContract({
+      address: this.registry,
+      abi: mockSelfAgentRegistryAbi,
+      functionName: "registerAgent",
+      args: [agentAddress, nullifier, BigInt(Math.floor(Date.now() / 1000) + 90 * 86_400)],
+    });
+    await this.clients.publicClient.waitForTransactionReceipt({ hash });
+    return this.status(agentAddress);
   }
 }
