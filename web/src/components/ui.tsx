@@ -43,8 +43,8 @@ export function Button({ variant = "primary", size = "md", loading, className, c
       disabled={disabled || loading}
       className={cx(
         "group inline-flex items-center justify-center gap-2 font-semibold tracking-[-0.005em] transition-[background,color,box-shadow,transform] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-45",
-        size === "sm" && "h-8 px-3 text-[12.5px]",
-        size === "md" && "h-10 px-4 text-sm",
+        size === "sm" && "h-8 px-3 text-[12.5px] max-md:h-10",
+        size === "md" && "h-10 px-4 text-sm max-md:h-11",
         size === "lg" && "h-[52px] px-6 text-[15px]",
         variant === "primary" && "bg-ink text-paper shadow-[inset_0_-2px_0_rgba(0,0,0,.35)] hover:bg-ink-2",
         variant === "sun" && "bg-note text-paper shadow-[inset_0_-2px_0_rgba(0,0,0,.3)] hover:bg-note-2",

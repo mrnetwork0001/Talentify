@@ -1,5 +1,15 @@
 @import "tailwindcss";
 
+/* The collapsed sidebar ("rail"): chosen by the user (html[data-sidebar=collapsed]) or forced below 1024px. */
+@custom-variant rail {
+  @media (max-width: 1023.98px) {
+    @slot;
+  }
+  &:where([data-sidebar="collapsed"] *) {
+    @slot;
+  }
+}
+
 /* ───────────────────────── Talentify — "The Payout Note"
    Banknote paper, ledger rules, ink stamps. Square corners, hairlines, no glass. */
 
@@ -31,6 +41,9 @@
   --color-rose-soft: #f3d9cf;
   --color-sky: #2d4a8a;
   --color-sky-soft: #dbe1ee;
+
+  /* one switch: ≤ 900px is the phone/tablet layout, md: (901px+) means desktop */
+  --breakpoint-md: 56.3125rem;
 
   --font-sans: var(--font-schibsted), ui-sans-serif, system-ui;
   --font-mono: var(--font-plex-mono), ui-monospace, monospace;
@@ -154,11 +167,204 @@ body {
 @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
 .pulse-dot { animation: pulse-dot 1.4s ease-in-out infinite; }
 
+/* ───────────────────────── motion */
+
+/* scroll reveal */
+.reveal {
+  opacity: 0;
+  transform: translateY(var(--reveal-y, 18px));
+  transition: opacity 0.8s cubic-bezier(0.2, 0.7, 0.2, 1), transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.reveal.is-in { opacity: 1; transform: none; }
+
+/* headline words rise out of a mask */
+.word-mask { display: inline-block; overflow: hidden; vertical-align: bottom; padding-bottom: 0.08em; margin-bottom: -0.08em; }
+.word-rise { display: inline-block; transform: translateY(105%); animation: word-rise 0.9s cubic-bezier(0.2, 0.75, 0.15, 1) forwards; }
+@keyframes word-rise { to { transform: translateY(0); } }
+
+/* 3D tilt + holographic foil sheen */
+.tilt { perspective: 1400px; --rx: 0deg; --ry: 0deg; --mx: 50%; --my: 50%; --sheen: 0; }
+.tilt-inner {
+  position: relative;
+  transform: rotateX(var(--rx)) rotateY(var(--ry));
+  transform-style: preserve-3d;
+  transition: transform 0.5s cubic-bezier(0.2, 0.7, 0.2, 1);
+  will-change: transform;
+}
+.tilt:hover .tilt-inner { transition-duration: 0.12s; }
+.tilt-sheen {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  opacity: calc(var(--sheen) * 0.9);
+  transition: opacity 0.4s ease;
+  mix-blend-mode: soft-light;
+  background:
+    radial-gradient(circle at var(--mx) var(--my), rgba(255, 255, 255, 0.55), transparent 42%),
+    conic-gradient(from 120deg at var(--mx) var(--my), #fcff52, #7ee2a8, #8fb6ff, #f0a38e, #fcff52);
+}
+
+/* flowing guilloche lines */
+.flow path { stroke-dasharray: 3 5; animation: flow 22s linear infinite; }
+.flow path:nth-child(2n) { animation-duration: 30s; animation-direction: reverse; }
+@keyframes flow { to { stroke-dashoffset: -400; } }
+
+.spin-slow { animation: spin-slow 140s linear infinite; transform-origin: center; }
+@keyframes spin-slow { to { transform: rotate(360deg); } }
+
+/* cursor spotlight on dark bands */
+.spotlight { --sx: 50%; --sy: 50%; }
+.spotlight::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(420px circle at var(--sx) var(--sy), rgba(200, 162, 75, 0.22), transparent 60%);
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+.spotlight:hover::after { opacity: 1; }
+
+/* note shuffle */
+@keyframes note-in {
+  0% { opacity: 0; transform: translate(26px, 30px) rotate(4deg) scale(0.97); }
+  100% { opacity: 1; transform: none; }
+}
+.note-in { animation: note-in 0.75s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* dotted leaders draw in */
+.leaders-draw::before { transform-origin: left; transform: translateY(-0.28em) scaleX(0); transition: transform 1s cubic-bezier(0.2, 0.7, 0.2, 1); transition-delay: inherit; }
+.is-in .leaders-draw::before, .leaders-draw.is-in::before { transform: translateY(-0.28em) scaleX(1); }
+
+/* "cleared" stamp landing */
+@keyframes thunk {
+  0% { opacity: 0; transform: scale(1.8) rotate(var(--r, -6deg)); }
+  55% { opacity: 1; transform: scale(0.94) rotate(var(--r, -6deg)); }
+  100% { opacity: 1; transform: scale(1) rotate(var(--r, -6deg)); }
+}
+.thunk { animation: thunk 0.45s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+
+/* wallet modal */
+@keyframes backdrop-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes panel-in { from { opacity: 0; transform: translateY(14px) scale(0.98); } to { opacity: 1; transform: none; } }
+.modal-in .modal-backdrop { animation: backdrop-in 0.22s ease both; }
+.modal-in .modal-panel { animation: panel-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.modal-out .modal-backdrop { opacity: 0; transition: opacity 0.18s ease; }
+.modal-out .modal-panel { opacity: 0; transform: translateY(10px) scale(0.98); transition: opacity 0.18s ease, transform 0.18s ease; }
+
+/* rate board flip */
+@keyframes flip-in { from { opacity: 0; transform: rotateX(-90deg); } to { opacity: 1; transform: none; } }
+.flip-in { animation: flip-in 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both; transform-origin: 50% 0; }
+
+/* sequenced scene steps */
+@keyframes seq-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.seq { opacity: 0; animation: seq-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+@keyframes seq-out { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+.seq-out { animation: seq-out 1.4s ease forwards; }
+@keyframes seq-swap { 0%, 45% { opacity: 0; } 55%, 85% { opacity: 1; } 100% { opacity: 0; } }
+.seq-swap { opacity: 0; animation: seq-swap 2.8s ease forwards; }
+@keyframes typing { from { max-width: 0; } to { max-width: 100%; } }
+.typing { max-width: 0; animation: typing 0.9s steps(40, end) forwards; }
+@keyframes progress { from { width: 0; } to { width: 100%; } }
+.progress-bar { animation: progress 6.5s linear forwards; }
+
+/* light sweep across a button */
+.btn-shine { position: relative; overflow: hidden; }
+.btn-shine::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, 0.28) 50%, transparent 70%);
+  transform: translateX(-120%); transition: transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.btn-shine:hover::after { transform: translateX(120%); }
+
+@keyframes float-y { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+.float-y { animation: float-y 6s ease-in-out infinite; }
+
 @media (prefers-reduced-motion: reduce) {
-  .rise, .stamp-in, .animate-marquee { animation: none !important; }
+  .rise, .stamp-in, .animate-marquee, .flip-in, .seq, .seq-out, .seq-swap, .typing, .progress-bar, .modal-in .modal-backdrop, .modal-in .modal-panel, .word-rise, .flow path, .spin-slow, .note-in, .thunk, .float-y { animation: none !important; }
+  .word-rise { transform: none; }
+  .seq, .seq-swap { opacity: 1; }
+  .typing { max-width: 100%; }
+  .reveal { opacity: 1; transform: none; transition: none; }
+  .tilt-inner { transform: none !important; }
+  .leaders-draw::before { transform: translateY(-0.28em) !important; }
 }
 
 @media print {
   header, footer, .no-print { display: none !important; }
   html, body { background: white; }
+}
+
+
+/* ───────────────────────── app shell: sidebar, phone bars, drawer, sheets */
+
+/* `clip`, not `hidden`: hidden makes a scroll container and breaks position: sticky */
+html,
+body {
+  overflow-x: clip;
+}
+body {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+.app-sidebar {
+  transition: width 0.28s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* active item: a green stub with a perforated edge, as if torn from a cheque book */
+.nav-stub {
+  -webkit-mask: radial-gradient(circle 1.7px at 100% 50%, #0000 96%, #000) 0 0 / 100% 6px repeat-y;
+  mask: radial-gradient(circle 1.7px at 100% 50%, #0000 96%, #000) 0 0 / 100% 6px repeat-y;
+}
+
+.drawer {
+  transform: translateX(-100%);
+  transition: transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.drawer[data-open="true"] {
+  transform: none;
+  box-shadow: 20px 0 60px rgba(20, 33, 27, 0.35);
+}
+.drawer-backdrop {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s;
+}
+.drawer-backdrop[data-open="true"] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.burger span {
+  display: block;
+  width: 17px;
+  height: 1.5px;
+  background: currentColor;
+  transition: transform 0.22s, opacity 0.2s;
+}
+.burger[aria-expanded="true"] span:nth-child(1) { transform: translateY(6px) rotate(45deg); }
+.burger[aria-expanded="true"] span:nth-child(2) { opacity: 0; }
+.burger[aria-expanded="true"] span:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
+
+.tap:active {
+  background-color: rgba(20, 33, 27, 0.06);
+}
+
+@media (max-width: 900px) {
+  /* no iOS zoom on focus */
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-sidebar,
+  .drawer,
+  .drawer-backdrop,
+  .burger span {
+    transition: none;
+  }
 }

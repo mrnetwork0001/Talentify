@@ -18,7 +18,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={{ push }}>
       {children}
-      <div className="fixed bottom-5 right-5 z-50 flex w-[360px] max-w-[calc(100vw-2.5rem)] flex-col gap-2" aria-live="polite">
+      <div className="fixed bottom-5 right-5 z-[110] flex w-[360px] max-w-[calc(100vw-2.5rem)] flex-col gap-2 max-md:bottom-[calc(5.5rem+env(safe-area-inset-bottom))] max-md:right-4" aria-live="polite">
         {items.map((t) => (
           <div
             key={t.id}
