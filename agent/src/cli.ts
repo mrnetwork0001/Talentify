@@ -1,20 +1,19 @@
 #!/usr/bin/env -S tsx
 import { Command } from "commander";
 import { getAddress, parseUnits, type Address, type Hex } from "viem";
-import { fmtCngn, fmtUsdt } from "@talentify/shared";
-import { loadConfig } from "./config.ts";
+import { SelfAgent } from "@selfxyz/agent-sdk";
+import { fmtToken, fmtUsdt } from "@talentify/shared";
+import { ANVIL_KEYS, loadConfig } from "./config.ts";
 import { Talentify, explain } from "./talentify.ts";
+import { AltanaWallet } from "./providers/wallet.ts";
+import { signGithubBody } from "./providers/github.ts";
 
-const program = new Command()
-  .name("talentify")
-  .description("Talentify agent — pays verified African talent in cNGN on Celo")
-  .option("--json", "machine-readable output");
+const program = new Command().name("talentify").description("Talentify agent — pays verified talent in local stablecoins on Celo").option("--json", "machine-readable output");
 
 let tf: Talentify | undefined;
 const agent = async () => (tf ??= await Talentify.create(loadConfig()));
 const out = (human: string, data: unknown) =>
   console.log(program.opts().json ? JSON.stringify(data, (_, v) => (typeof v === "bigint" ? v.toString() : v), 2) : human);
-
 const run = (fn: (...a: any[]) => Promise<void>) => async (...a: any[]) => {
   try {
     await fn(...a);
@@ -23,200 +22,164 @@ const run = (fn: (...a: any[]) => Promise<void>) => async (...a: any[]) => {
     process.exitCode = 1;
   }
 };
+const clientAddr = (t: Talentify, o: { client?: string }) =>
+  (o.client ?? (t.cfg.clientKey && t.clients.makeWallet(t.cfg.clientKey).account.address)) as Address;
 
-program
-  .command("register-agent")
-  .description("Submit ERC-8004 registration for the Talentify agent")
-  .option("--uri <tokenURI>", "registration file URL (default: <PUBLIC_URL>/.well-known/agent-registration.json)")
-  .action(run(async (o) => {
+program.command("register-agent").description("Register the agent's ERC-8004 identity from the agent wallet")
+  .option("--uri <agentURI>", "registration file URL").action(run(async (o) => {
     const t = await agent();
     const r = await t.registerAgent(o.uri);
-    out(`✓ registered agent #${r.agentId} on ${r.registry}\n  tx ${r.txHash}`, r);
+    out(`✓ ERC-8004 agent #${r.agentId} on ${r.registry}\n  tx ${r.txHash}\n  set ERC8004_AGENT_ID=${r.agentId}`, r);
   }));
 
-program
-  .command("create-session")
-  .description("Grant the agent a capped, expiring session over the client's USDT (signs with CLIENT_PRIVATE_KEY)")
-  .requiredOption("--cap <usdt>", "spend cap in USDT, e.g. 250")
-  .option("--period <period>", "week | day | total", "week")
-  .option("--days <n>", "expiry in days", "30")
+program.command("altana-setup").description("Client: create/reuse an Altana wallet and grant the agent a capped session (signs with CLIENT_PRIVATE_KEY)")
+  .requiredOption("--cap <usdt>", "weekly spend cap in USD₮").option("--days <n>", "session expiry in days", "14")
   .action(run(async (o) => {
     const t = await agent();
-    if (!t.cfg.clientKey) {
-      out(`Open ${t.cfg.webUrl}/client to create a session from your wallet (Altana or direct).`, { url: `${t.cfg.webUrl}/client` });
-      return;
-    }
-    const periodSeconds = { week: 604_800, day: 86_400, total: 0 }[o.period as string];
-    if (periodSeconds === undefined) throw new Error("--period must be week, day or total");
-    const w = t.clients.makeWallet(t.cfg.clientKey);
-    const r = await t.createSession(w, {
-      capUsdt: parseUnits(o.cap, t.decimals.usdt),
-      periodSeconds,
-      expiresAt: Math.floor(Date.now() / 1000) + Number(o.days) * 86_400,
+    if (!(t.wallet instanceof AltanaWallet)) throw new Error("WALLET_PROVIDER is not altana");
+    if (!t.cfg.clientKey) throw new Error("CLIENT_PRIVATE_KEY required");
+    const r = await t.wallet.setup(t.cfg.clientKey, {
+      capUsdt: parseUnits(o.cap, 6), period: "week", expiresAt: Math.floor(Date.now() / 1000) + Number(o.days) * 86_400, allowlist: t.sessionAllowlist(),
     });
-    out(`✓ session created for ${w.account.address}: $${o.cap}/${o.period}, ${o.days}d expiry`, r);
+    const c = t.clients.makeWallet(t.cfg.clientKey);
+    for (const [fn, args] of [["setPayer", [r.wallet]], ["setApprover", [t.agentAddress, true]]] as const) {
+      const hash = await c.writeContract({ address: t.registry, abi: (await import("@talentify/shared")).talentifyRegistryAbi, functionName: fn as never, args: args as never, dataSuffix: t.clients.dataSuffix });
+      await t.clients.publicClient.waitForTransactionReceipt({ hash });
+    }
+    out(`✓ Altana wallet ${r.wallet} · $${o.cap}/week · ${o.days}d · payer set · agent approver\n  grant tx ${r.grantTx ?? "(relayed)"}\n  fund it with USD₮ before the first payout`, r);
   }));
 
-program
-  .command("add-contributor")
-  .description("Register a Self-verified contributor")
-  .requiredOption("--self-id <id>", "Self Agent ID")
-  .requiredOption("--address <addr>", "payout address (fresh or MiniPay)")
-  .option("--github <handle>", "GitHub handle (display only)", "")
+program.command("altana-revoke").description("Client: revoke the agent's Altana session in one transaction").action(run(async () => {
+  const t = await agent();
+  if (!(t.wallet instanceof AltanaWallet) || !t.cfg.clientKey) throw new Error("Needs WALLET_PROVIDER=altana and CLIENT_PRIVATE_KEY");
+  const r = await t.wallet.revoke(t.cfg.clientKey);
+  out(`✓ session ${r.status} ${r.txHash ?? ""}`, r);
+}));
+
+program.command("local-wallet").description("Local chain: create, grant and fund an agent wallet for the client")
+  .option("--cap <usdt>", "weekly cap", "500").option("--fund <usdt>", "USD₮ to mint into the wallet", "1000").action(run(async (o) => {
+    const t = await agent();
+    const r = await t.setupLocalClient(t.cfg.clientKey!, { capUsdt: parseUnits(o.cap, 6), fundUsdt: parseUnits(o.fund, 6), days: 30 });
+    out(`✓ client ${r.client} · wallet ${r.wallet}`, r);
+  }));
+
+program.command("add-contributor").description("Verifier path: register a contributor checked out-of-band")
+  .requiredOption("--self-id <id>").requiredOption("--address <addr>").option("--token <symbol>", "payout currency", "cNGN").option("--github <handle>", "", "")
   .action(run(async (o) => {
     const t = await agent();
-    const r = await t.addContributor(o.selfId, getAddress(o.address), o.github);
-    out(`✓ ${r.contributor.selfAgentId} → ${r.contributor.payoutAddress}\n  tx ${r.txHash}`, r);
+    const token = t.tokenBySymbol(o.token);
+    if (!token) throw new Error(`Unknown currency ${o.token}`);
+    const r = await t.addContributor(o.selfId, getAddress(o.address), token, o.github);
+    out(`✓ ${r.contributor.selfAgentId} → ${r.contributor.payoutAddress} (${token.symbol})\n  tx ${r.txHash}`, r);
   }));
 
-program
-  .command("create-contribution")
-  .description("Create a pending contribution (agent acts as the client's approver)")
-  .requiredOption("--contributor <ref>", "Self ID, contributor key or payout address")
-  .requiredOption("--amount <cngn>", "amount in cNGN, e.g. 50000")
-  .requiredOption("--desc <text>", "description (published off-chain, hash stored on-chain)")
-  .option("--client <addr>", "client address (default: CLIENT_PRIVATE_KEY's address)")
+program.command("self-check").description("Check an address against the Self Agent ID registry").requiredOption("--address <addr>").action(run(async (o) => {
+  const t = await agent();
+  const s = await t.selfStatus(getAddress(o.address));
+  out(`${s.registered ? `agent #${s.agentId}` : "not registered"} · verified ${s.verified} · fresh ${s.fresh} · human ${s.humanId.slice(0, 12)}…`, s);
+}));
+
+program.command("create-contribution").description("Record work (agent acts as the client's approver)")
+  .requiredOption("--contributor <ref>", "@github, address or Self ID").requiredOption("--amount <n>", "in the contributor's currency, or $25 for USD")
+  .requiredOption("--desc <text>").option("--client <addr>").option("--approve", "approve immediately")
   .action(run(async (o) => {
     const t = await agent();
-    const client = (o.client ?? (t.cfg.clientKey && t.clients.makeWallet(t.cfg.clientKey).account.address)) as Address;
-    if (!client) throw new Error("--client is required");
-    const r = await t.createContribution(client, o.contributor, parseUnits(o.amount, t.decimals.cngn), o.desc);
-    out(`✓ contribution ${r.id} created (₦${o.amount})\n  tx ${r.txHash}`, r);
+    const c = await t.resolveContributor(o.contributor);
+    const token = t.token(c.payoutToken);
+    const amount = o.amount.startsWith("$") ? await t.usdToLocal(token, Number(o.amount.slice(1))) : parseUnits(o.amount, token.decimals);
+    const r = await t.createContribution(clientAddr(t, o), c, amount, o.desc, { approve: !!o.approve });
+    out(`✓ ${r.id} · ${fmtToken(amount, token)}${o.approve ? " · approved" : ""}`, r);
   }));
 
-program
-  .command("approve-contribution")
-  .description("Mark a contribution approved")
-  .requiredOption("--id <id>", "contribution id")
+program.command("approve-contribution").requiredOption("--id <id>").action(run(async (o) => out(`✓ approved ${o.id}`, await (await agent()).approveContribution(o.id))));
+program.command("reject-contribution").requiredOption("--id <id>").action(run(async (o) => out(`✓ rejected ${o.id}`, await (await agent()).rejectContribution(o.id))));
+
+program.command("quote").description("Textile price for an exact local-currency amount").requiredOption("--token <symbol>").requiredOption("--amount <n>")
   .action(run(async (o) => {
     const t = await agent();
-    const r = await t.approveContribution(o.id as Hex);
-    out(`✓ approved ${o.id}\n  tx ${r.txHash}`, r);
+    const token = t.tokenBySymbol(o.token);
+    if (!token) throw new Error(`Unknown currency ${o.token}`);
+    const q = await t.quote(token, parseUnits(o.amount, token.decimals));
+    out(`${fmtToken(q.buyAmount, token)} costs ${fmtUsdt(q.takerPays)} USD₮ (${token.prefix}${q.rate.toFixed(2)}/$1) via ${q.provider}`, q);
   }));
 
-program
-  .command("reject-contribution")
-  .description("Reject a pending or approved contribution")
-  .requiredOption("--id <id>", "contribution id")
+program.command("execute-payout").description("Pay one approved contribution").requiredOption("--id <id>").action(run(async (o) => {
+  const r = await (await agent()).pay([o.id as Hex]);
+  out(`✓ paid in tx ${r.txHash}`, r);
+}));
+
+program.command("payroll").description("Pay several approved contributions in one transaction").requiredOption("--ids <ids...>").action(run(async (o) => {
+  const r = await (await agent()).pay(o.ids);
+  out(`✓ ${r.receipts.length} payouts in one tx ${r.txHash}`, r);
+}));
+
+program.command("check-session").description("The client's agent wallet session").option("--client <addr>").action(run(async (o) => {
+  const t = await agent();
+  const s = await t.sessionStatus(clientAddr(t, o));
+  out(`${s.active ? "✓ active" : "✗ inactive"} · wallet ${s.wallet ?? "—"} · ${fmtUsdt(s.remainingUsdt)} of ${fmtUsdt(s.capUsdt)}/${s.period} · balance ${fmtUsdt(s.balanceUsdt)}${s.reasons.length ? `\n  ${s.reasons.join("\n  ")}` : ""}`, s);
+}));
+
+program.command("list-pending").option("--client <addr>").action(run(async (o) => {
+  const t = await agent();
+  const rows = await t.listPending(o.client);
+  out(rows.map((r) => `${r.id}  ${fmtToken(r.amount, t.token(r.token)).padStart(16)}  ${r.contributor?.githubHandle ?? "?"}  ${r.description ?? ""}`).join("\n") || "Nothing approved and unpaid.", rows);
+}));
+
+program.command("list").action(run(async () => {
+  const t = await agent();
+  const rows = await t.listContributions();
+  out(rows.map((r) => `${r.status.padEnd(9)} ${fmtToken(r.amount, t.token(r.token)).padStart(16)}  ${(r.contributor?.githubHandle ?? "?").padEnd(16)} ${r.description ?? r.id}`).join("\n"), rows);
+}));
+
+program.command("receipt").requiredOption("--tx <ref>", "payout tx or contribution id").action(run(async (o) => {
+  const t = await agent();
+  const r = await t.receipt(o.tx);
+  const tok = t.token(r.token);
+  out([
+    "TALENTIFY PAYOUT RECEIPT",
+    `  paid        ${fmtToken(r.amount, tok)} ${tok.symbol}`,
+    `  to          ${r.contributor.githubHandle ? "@" + r.contributor.githubHandle : r.contributor.selfAgentId} (${r.contributor.payoutAddress})${r.contributor.selfLinked ? " · Self-verified" : ""}`,
+    `  for         ${r.description ?? "—"}`,
+    `  converted   ${fmtUsdt(r.usdtIn)} USD₮ (${tok.prefix}${r.effectiveRate.toFixed(2)}/$1)${r.quote?.rfqId ? ` · ${r.quote.provider} ${r.quote.rfqId}` : ""}`,
+    `  from        ${r.payer} (agent wallet of ${r.client})`,
+    `  batch       ${r.batchSize} payout(s) in this tx${r.reputation ? ` · ERC-8004 feedback for agent #${r.reputation.agentId}` : ""}`,
+    `  tag         ${r.attributionTag}`,
+    `  tx          ${r.explorerUrl ?? r.txHash}`,
+  ].join("\n"), r);
+}));
+
+program.command("stats").action(run(async () => {
+  const t = await agent();
+  const s = await t.stats();
+  out(`${s.paidCount} payouts to ${s.uniqueRecipients} people · ${fmtUsdt(s.totalUsdtConverted)} converted · ${s.byToken.map((b) => fmtToken(b.amount, t.token(b.token))).join(" + ")} · ${s.selfLinkedContributors}/${s.contributors} Self-linked · ERC-8004 feedback ${s.reputation.feedbackCount}`, s);
+}));
+
+program.command("github-simulate").description("Send a signed 'PR merged' webhook to the running agent")
+  .requiredOption("--repo <owner/name>").requiredOption("--author <login>").requiredOption("--label <label>", 'e.g. "bounty:$20" or "bounty:50000"')
+  .option("--number <n>", "PR number", String(Math.floor(Math.random() * 9000) + 100)).option("--title <t>", "", "Improve docs")
+  .action(run(async (o) => {
+    const cfg = loadConfig();
+    const payload = JSON.stringify({ action: "closed", repository: { full_name: o.repo }, pull_request: { number: Number(o.number), title: o.title, html_url: `https://github.com/${o.repo}/pull/${o.number}`, merged: true, merged_at: new Date().toISOString(), user: { login: o.author }, labels: [{ name: o.label }] } });
+    const headers: Record<string, string> = { "content-type": "application/json", "x-github-event": "pull_request" };
+    if (cfg.github.webhookSecret) headers["x-hub-signature-256"] = signGithubBody(cfg.github.webhookSecret, payload);
+    const res = await fetch(`${cfg.publicUrl}/webhooks/github`, { method: "POST", headers, body: payload });
+    out(`${res.status} ${await res.text()}`, null);
+  }));
+
+program.command("claim-demo").description("Local: a Self-verified contributor agent submits a signed claim to /x402/claims")
+  .option("--key <privateKey>", "agent key (default: Adaeze, anvil #3)", ANVIL_KEYS.adaeze).option("--amount <n>", "", "15000").option("--desc <text>", "", "Reviewed the Yoruba translation PR")
   .action(run(async (o) => {
     const t = await agent();
-    const r = await t.rejectContribution(o.id as Hex);
-    out(`✓ rejected ${o.id}\n  tx ${r.txHash}`, r);
+    const selfAgent = new SelfAgent({ privateKey: o.key, registryAddress: t.cfg.addresses.selfRegistry, rpcUrl: t.clients.chain.rpcUrls.default.http[0] });
+    const client = t.clients.makeWallet(ANVIL_KEYS.client).account.address;
+    const res = await selfAgent.fetch(`${t.cfg.publicUrl}/x402/claims`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client, amount: o.amount, description: o.desc }) });
+    out(`${res.status} ${await res.text()}`, null);
   }));
 
-program
-  .command("quote")
-  .description("Get a firm FX quote for an exact cNGN amount")
-  .requiredOption("--amount <cngn>", "cNGN the contributor should receive")
-  .action(run(async (o) => {
-    const t = await agent();
-    const q = await t.quote(parseUnits(o.amount, t.decimals.cngn));
-    out(
-      `${fmtCngn(q.amountOutCngn)} costs ${fmtUsdt(q.amountInUsdt)} (fee ${fmtUsdt(q.feeUsdt)}, rate ₦${q.rate.toFixed(2)}/$)\n` +
-        `max with ${q.slippageBps / 100}% slippage: ${fmtUsdt(q.maxAmountInUsdt)} · via ${q.provider}`,
-      q,
-    );
-  }));
-
-program
-  .command("execute-payout")
-  .description("Quote via FX and execute the atomic USDT → cNGN payout")
-  .requiredOption("--id <id>", "contribution id")
-  .action(run(async (o) => {
-    const t = await agent();
-    const r = await t.executePayout(o.id as Hex);
-    out(
-      `✓ paid ${fmtCngn(r.amountCngn)} → ${r.contributor.selfAgentId} (${r.contributor.payoutAddress})\n` +
-        `  spent ${fmtUsdt(r.usdtSpent)} · rate ₦${r.effectiveRate.toFixed(2)}/$ · tag ${r.attributionTag}\n  tx ${r.txHash}`,
-      r,
-    );
-  }));
-
-program
-  .command("check-session")
-  .description("Verify the client's session is valid and under cap")
-  .option("--client <addr>", "client address")
-  .action(run(async (o) => {
-    const t = await agent();
-    const client = (o.client ?? (t.cfg.clientKey && t.clients.makeWallet(t.cfg.clientKey).account.address)) as Address;
-    if (!client) throw new Error("--client is required");
-    const s = await t.checkSession(client);
-    out(
-      `${s.active ? "✓ active" : "✗ inactive"} · ${fmtUsdt(s.remainingUsdt)} of ${fmtUsdt(s.capUsdt)} left` +
-        (s.expiresAt ? ` · expires ${new Date(s.expiresAt * 1000).toISOString()}` : "") +
-        (s.reasons.length ? `\n  ${s.reasons.join("\n  ")}` : ""),
-      s,
-    );
-  }));
-
-program
-  .command("list-pending")
-  .description("Show approved but unpaid contributions")
-  .option("--client <addr>", "only this client")
-  .action(run(async (o) => {
-    const t = await agent();
-    const rows = await t.listPending(o.client);
-    out(
-      rows.length
-        ? rows.map((r) => `${r.id}  ${fmtCngn(r.amountCngn).padStart(12)}  ${r.contributor?.selfAgentId ?? "?"}  ${r.description ?? ""}`).join("\n")
-        : "No approved, unpaid contributions.",
-      rows,
-    );
-  }));
-
-program
-  .command("list")
-  .description("Show all contributions")
-  .action(run(async () => {
-    const t = await agent();
-    const rows = await t.listContributions();
-    out(rows.map((r) => `${r.status.padEnd(9)} ${fmtCngn(r.amountCngn).padStart(12)}  ${r.contributor?.selfAgentId ?? "?"}  ${r.description ?? r.id}`).join("\n"), rows);
-  }));
-
-program
-  .command("receipt")
-  .description("Human-readable receipt for a payout")
-  .requiredOption("--tx <hash>", "payout tx hash or contribution id")
-  .action(run(async (o) => {
-    const t = await agent();
-    const r = await t.receipt(o.tx as Hex);
-    out(
-      [
-        "TALENTIFY PAYOUT RECEIPT",
-        `  paid        ${fmtCngn(r.amountCngn)} cNGN`,
-        `  to          ${r.contributor.selfAgentId} (${r.contributor.payoutAddress})`,
-        `  for         ${r.description ?? "—"}`,
-        `  cost        ${fmtUsdt(r.usdtSpent)} USDT  (₦${r.effectiveRate.toFixed(2)}/$ incl. fees)`,
-        r.quote ? `  quote       ${fmtUsdt(r.quote.amountInUsdt)} via ${r.quote.provider}, fee ${fmtUsdt(r.quote.feeUsdt)}` : "",
-        `  client      ${r.client}`,
-        `  executor    ${r.executor}`,
-        `  tag         ${r.attributionTag}`,
-        `  time        ${new Date(r.timestamp * 1000).toISOString()}`,
-        `  tx          ${r.explorerUrl ?? r.txHash}`,
-      ].filter(Boolean).join("\n"),
-      r,
-    );
-  }));
-
-program
-  .command("stats")
-  .description("Totals across all payouts")
-  .action(run(async () => {
-    const t = await agent();
-    const s = await t.stats();
-    out(
-      `${s.paidCount} payouts · ${fmtCngn(s.totalCngnPaid)} to ${s.uniqueRecipients} people · ${fmtUsdt(s.totalUsdtConverted)} converted · ${s.contributors} verified contributors`,
-      s,
-    );
-  }));
-
-program
-  .command("seed-local")
-  .description("Seed the local chain with demo data")
-  .action(run(async () => {
-    const t = await agent();
-    await t.seedLocal((m) => console.log(`  ${m}`));
-    console.log("✓ seeded");
-  }));
+program.command("seed-local").description("Seed the local chain with the full demo").action(run(async () => {
+  const t = await agent();
+  await t.seedLocal((m) => console.log(`  ${m}`));
+  console.log("✓ seeded");
+}));
 
 program.parseAsync().then(() => process.exit(process.exitCode ?? 0));
