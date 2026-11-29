@@ -4,88 +4,111 @@ export type ContributionStatus = (typeof ContributionStatus)[number];
 export const ContributorStatus = ["none", "active", "suspended"] as const;
 export type ContributorStatus = (typeof ContributorStatus)[number];
 
+type Hex = `0x${string}`;
+
 /** JSON-safe shapes returned by the agent API (bigints as decimal strings). */
 export interface ContributorDTO {
-  key: `0x${string}`;
+  key: Hex;
   selfAgentId: string;
-  payoutAddress: `0x${string}`;
+  payoutAddress: Hex;
+  payoutToken: Hex;
   githubHandle: string;
   status: ContributorStatus;
   verifiedAt: number;
+  /** verified on-chain via the Self Agent ID registry */
+  selfLinked: boolean;
+  selfAgentNumericId: string;
+  /** Self human nullifier ("0" when unknown) */
+  humanId: string;
 }
 
 export interface ContributionDTO {
-  id: `0x${string}`;
-  client: `0x${string}`;
-  contributorKey: `0x${string}`;
+  id: Hex;
+  client: Hex;
+  contributorKey: Hex;
   contributor?: ContributorDTO;
-  amountCngn: string;
-  descriptionHash: `0x${string}`;
+  token: Hex;
+  amount: string;
+  descriptionHash: Hex;
   description?: string;
+  externalRef: Hex;
+  source?: { kind: "github"; repo: string; number: number; url: string; author: string } | { kind: "claim"; agent: string } | { kind: "csv" };
   status: ContributionStatus;
-  approver: `0x${string}`;
+  approver: Hex;
   createdAt: number;
   paidAt: number;
-  usdtPaid: string;
-  payoutTx?: `0x${string}`;
+  usdtIn: string;
+  payer: Hex;
+  payoutTx?: Hex;
 }
 
 export interface QuoteDTO {
   provider: string;
-  amountOutCngn: string;
-  amountInUsdt: string;
-  maxAmountInUsdt: string;
+  rfqId?: string;
+  taker: Hex;
+  buyToken: Hex;
+  buyAmount: string;
+  /** USD₮ leaving the taker, fee included */
+  takerPays: string;
   feeUsdt: string;
-  /** cNGN per 1 USDT, human units */
+  /** buy-token units per 1 USD₮, human units */
   rate: number;
-  slippageBps: number;
   expiresAt: number;
-  fxData: `0x${string}`;
+  reactor: Hex;
 }
 
 export interface ReceiptDTO {
-  contributionId: `0x${string}`;
-  txHash: `0x${string}`;
+  contributionId: Hex;
+  txHash: Hex;
   explorerUrl?: string;
   chainId: number;
   blockNumber: string;
   timestamp: number;
-  client: `0x${string}`;
-  executor: `0x${string}`;
-  contributor: { selfAgentId: string; payoutAddress: `0x${string}`; githubHandle: string };
-  amountCngn: string;
-  usdtSpent: string;
-  /** effective cNGN per 1 USDT, fee included */
+  client: Hex;
+  payer: Hex;
+  contributor: { selfAgentId: string; payoutAddress: Hex; githubHandle: string; selfLinked: boolean };
+  token: Hex;
+  amount: string;
+  usdtIn: string;
+  /** buy-token units per 1 USD₮, fees included */
   effectiveRate: number;
   quote?: QuoteDTO;
+  batchSize: number;
+  reputation?: { agentId: string; value: number };
   attributionTag: string;
   description?: string;
+  source?: ContributionDTO["source"];
 }
 
 export interface SessionDTO {
   provider: string;
-  client: `0x${string}`;
-  operator: `0x${string}`;
+  client: Hex;
+  /** the client's agentic wallet (payer) */
+  wallet: Hex | null;
+  operator: Hex;
   active: boolean;
   capUsdt: string;
   remainingUsdt: string;
-  periodSeconds: number;
+  period: string;
   resetsAt: number;
   expiresAt: number;
-  allowanceUsdt: string;
+  allowlist: Hex[];
   balanceUsdt: string;
   reasons: string[];
 }
 
 export interface StatsDTO {
   chainId: number;
-  registry: `0x${string}`;
-  agent: `0x${string}`;
+  registry: Hex;
+  agent: Hex;
   contributors: number;
+  selfLinkedContributors: number;
   contributions: number;
   paidCount: number;
-  totalCngnPaid: string;
   totalUsdtConverted: string;
+  /** per payout token: units paid and count */
+  byToken: { token: Hex; amount: string; count: number }[];
   uniqueRecipients: number;
-  providers: { fx: string; session: string; identity: string };
+  reputation: { agentId: string | null; feedbackCount: number };
+  providers: { fx: string; wallet: string; identity: string };
 }
