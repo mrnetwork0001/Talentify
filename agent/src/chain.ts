@@ -2,7 +2,6 @@ import {
   createPublicClient,
   createWalletClient,
   http,
-  stringToHex,
   type Account,
   type Chain,
   type Hex,
@@ -11,7 +10,7 @@ import {
   type WalletClient,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { chainById } from "@talentify/shared";
+import { attributionSuffix, chainById } from "@talentify/shared";
 import type { Config } from "./config.ts";
 
 export type Wallet = WalletClient<Transport, Chain, Account>;
@@ -21,7 +20,7 @@ export interface Clients {
   publicClient: PublicClient<Transport, Chain>;
   agent?: Wallet;
   makeWallet(key: Hex): Wallet;
-  /** Appended to every agent transaction's calldata so all Talentify txs are attributable on-chain. */
+  /** ERC-8021 attribution suffix appended to every transaction the agent sends directly. */
   dataSuffix: Hex;
 }
 
@@ -37,6 +36,6 @@ export function makeClients(cfg: Config): Clients {
     publicClient,
     agent: cfg.agentKey ? makeWallet(cfg.agentKey) : undefined,
     makeWallet,
-    dataSuffix: stringToHex(cfg.attributionTag),
+    dataSuffix: attributionSuffix(cfg.attributionCode),
   };
 }

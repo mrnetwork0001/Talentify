@@ -1,21 +1,57 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import type { QuoteDTO } from "@talentify/shared";
+import type { ContributionDTO, QuoteDTO } from "@talentify/shared";
 
-/** Off-chain sidecar data. Nothing here is needed to verify a payout — it only enriches receipts. */
+type Hex = `0x${string}`;
+
+/** Off-chain sidecar data. Nothing here is needed to verify a payout — it only enriches receipts and automation. */
 export interface StoreData {
   /** descriptionHash -> plaintext the client chose to publish */
   descriptions: Record<string, string>;
   /** contributionId -> quote used at execution */
   quotes: Record<string, QuoteDTO>;
   /** contributionId -> payout tx hash */
-  payoutTx: Record<string, `0x${string}`>;
-  /** identity verification sessions */
-  verifications: Record<string, { address: `0x${string}`; createdAt: number; selfAgentId?: string; done?: boolean }>;
-  agentRegistration?: { agentId: string; txHash: `0x${string}`; registry: `0x${string}`; tokenURI: string };
+  payoutTx: Record<string, Hex>;
+  /** payout tx hash -> number of contributions settled in it */
+  batchSize: Record<string, number>;
+  /** contributionId -> where it came from */
+  sources: Record<string, NonNullable<ContributionDTO["source"]>>;
+  /** "owner/repo" -> client that pays its bounties */
+  repos: Record<string, { client: Hex; connectedAt: number }>;
+  /** clients accepting x402 claims from Self-verified agents */
+  claimClients: Record<string, { enabled: boolean; updatedAt: number }>;
+  /** human nullifier -> claim timestamps (rate limiting) */
+  claimLog: Record<string, number[]>;
+  /** github handle -> last signal check */
+  signals: Record<string, GithubSignal>;
+  /** Altana sessions by client: serialized session JSON + wallet */
+  altana: Record<string, { wallet: Hex; session: unknown; grantedAt: number }>;
+  agentRegistration?: { agentId: string; txHash: Hex; registry: Hex; agentURI: string };
 }
 
-const empty = (): StoreData => ({ descriptions: {}, quotes: {}, payoutTx: {}, verifications: {} });
+export interface GithubSignal {
+  handle: string;
+  checkedAt: number;
+  via: "x402" | "github-api";
+  accountAgeDays?: number;
+  publicRepos?: number;
+  followers?: number;
+  ok: boolean;
+  reason?: string;
+}
+
+const empty = (): StoreData => ({
+  descriptions: {},
+  quotes: {},
+  payoutTx: {},
+  batchSize: {},
+  sources: {},
+  repos: {},
+  claimClients: {},
+  claimLog: {},
+  signals: {},
+  altana: {},
+});
 
 export class Store {
   private file: string;
