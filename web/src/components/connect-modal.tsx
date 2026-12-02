@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useConnect, useConnection, useConnectors, useDisconnect, type Connector } from "wagmi";
+import { useConfig, useConnect, useConnection, useConnectors, useDisconnect, type Connector } from "wagmi";
 import { shortAddr } from "@talentify/shared";
 import { chain } from "@/lib/wagmi";
+import { ensureCelo } from "@/lib/network";
 import { Button, Spinner, cx } from "./ui";
 import { GuillocheBand, Microprint, Rosette, Stamp } from "./ornaments";
 
@@ -36,6 +37,7 @@ export function ConnectButton({ size = "md" }: { size?: "md" | "lg" }) {
 export function ConnectModal({ onClose }: { onClose: () => void }) {
   const { address, connector, isConnected } = useConnection();
   const connectors = useConnectors();
+  const config = useConfig();
   const { mutateAsync: connect, error, reset } = useConnect();
   const { mutateAsync: disconnect } = useDisconnect();
   const [pending, setPending] = useState<string | null>(null);
@@ -68,6 +70,7 @@ export function ConnectModal({ onClose }: { onClose: () => void }) {
     try {
       if (isConnected) await disconnect();
       await connect({ connector: c });
+      await ensureCelo(config).catch(() => {}); // the network banner offers a retry
       close();
     } catch {
       /* surfaced via `error` */

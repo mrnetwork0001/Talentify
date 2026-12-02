@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { BaseError, type Abi, type Address, type Hex } from "viem";
 import { attributionSuffix } from "@talentify/shared";
 import { useToast } from "@/components/toast";
+import { ensureCelo } from "./network";
 
 export function explain(e: unknown): string {
   if (e instanceof BaseError) {
@@ -37,6 +38,7 @@ export function useTx(code = "celo_talentify") {
     setBusy(label);
     const hashes: Hex[] = [];
     try {
+      await ensureCelo(config); // never sign on the wrong network
       for (const call of calls) {
         const hash = await writeContract(config, { ...call, dataSuffix: attributionSuffix(code) } as never);
         const r = await waitForTransactionReceipt(config, { hash });
