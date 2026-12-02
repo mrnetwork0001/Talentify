@@ -7,9 +7,6 @@ import { readContract, signMessage } from "wagmi/actions";
 import { erc20Abi, parseUnits, zeroHash, type Address, type Hex } from "viem";
 import {
   fmtUsdt,
-  mockAgentWalletAbi,
-  mockAgentWalletFactoryAbi,
-  mockErc20Abi,
   shortAddr,
   talentifyRegistryAbi,
   type ContributionDTO,
@@ -33,13 +30,11 @@ import {
   type AgentConfig,
 } from "@/lib/api";
 import { useTx } from "@/lib/tx";
-import { IS_LOCAL } from "@/lib/wagmi";
 import { ConnectButton } from "@/components/header";
 import { PayoutNote } from "@/components/payout-note";
 import { useToast } from "@/components/toast";
 import { Addr, Button, Card, CardHeader, Empty, Input, Meter, Select, StatusBadge, cx, timeAgo } from "@/components/ui";
 import { GuillocheBand, Stamp } from "@/components/ornaments";
-import { personaOf } from "@/components/connect-modal";
 
 /** Every /client page: the connect hero when signed out, then the page with the client's address and config. */
 function ClientGate({ render }: { render: (client: Address, cfg: AgentConfig) => ReactNode }) {
@@ -59,7 +54,6 @@ function ClientGate({ render }: { render: (client: Address, cfg: AgentConfig) =>
             allowlisted, expiring, revocable in one transaction) and pays each contributor in their local stablecoin.
           </p>
           <div className="mt-8"><ConnectButton size="lg" /></div>
-          {IS_LOCAL && <p className="mt-4 text-xs text-muted">Local demo: pick <b>Demo client · Lagos DAO</b>.</p>}
         </div>
         <div className="hidden md:block"><PayoutNote className="aspect-[1.95/1] w-full -rotate-[1.5deg]" /></div>
       </div>
@@ -247,7 +241,6 @@ function Overview({ client, cfg }: { client: Address; cfg: AgentConfig }) {
   const stuck = rows.filter((r) => held[r.id]);
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning." : hour < 18 ? "Good afternoon." : "Good evening.";
-  const persona = personaOf(client);
 
   // one action, chosen by a priority ladder: the first rung that applies wins
   const action: Action | null = contributions.isLoading || !session
@@ -273,7 +266,7 @@ function Overview({ client, cfg }: { client: Address; cfg: AgentConfig }) {
       <div className="mt-6 flex flex-wrap items-end justify-between gap-6 max-md:mt-4">
         <div>
           <div className="label">{new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</div>
-          <h1 className="display mt-2 text-[44px] leading-[1] sm:text-[56px]">{greeting} <em className="text-note">{persona?.short ?? "Welcome back"}.</em></h1>
+          <h1 className="display mt-2 text-[44px] leading-[1] sm:text-[56px]">{greeting} <em className="text-note">Welcome back.</em></h1>
           <div className="mt-3 text-sm text-muted">{counts.paid} settled · {fmtUsdt(converted)} converted on Textile FX</div>
         </div>
       </div>
@@ -415,43 +408,14 @@ function AgentWalletCard({ client, cfg }: { client: Address; cfg: AgentConfig })
   const { run, busy } = useTx(cfg.attributionCode);
   const toast = useToast();
   const name = useAllowlistNames(cfg);
-  const [cap, setCap] = useState("500");
-  const [days, setDays] = useState("30");
-  const [fund, setFund] = useState("1000");
+  const [fund, setFund] = useState("10");
   const [payerInput, setPayerInput] = useState("");
   const [showAllow, setShowAllow] = useState(false);
   const usdt = (v: string) => parseUnits(v || "0", 6);
-  const altana = cfg.providers.wallet === "altana";
-  const expiry = () => BigInt(Math.floor(Date.now() / 1000) + Number(days) * 86_400);
 
-  async function createLocal() {
-    const factory = cfg.addresses.walletFactory;
-    if (!factory || !cfg.agent) return;
-    const made = await run("Create agent wallet", [{ address: factory, abi: mockAgentWalletFactoryAbi, functionName: "create" }]);
-    if (!made) return;
-    const wallet = await readContract(wagmi, { address: factory, abi: mockAgentWalletFactoryAbi, functionName: "walletOf", args: [client] });
-    await run(
-      "Grant agent session",
-      [
-        { address: wallet, abi: mockAgentWalletAbi, functionName: "grantSession", args: [cfg.agent, expiry(), cfg.sessionAllowlist, cfg.usdt.address, usdt(cap), 604_800n] },
-        { address: cfg.usdt.address, abi: mockErc20Abi, functionName: "mint", args: [wallet, usdt(fund)] },
-        { address: cfg.registry, abi: talentifyRegistryAbi, functionName: "setPayer", args: [wallet] },
-        { address: cfg.registry, abi: talentifyRegistryAbi, functionName: "setApprover", args: [cfg.agent, true] },
-      ],
-      { success: `Agent wallet ready · $${cap}/week session` },
-    );
-  }
-
-  const regrant = () =>
-    s?.wallet && cfg.agent &&
-    run("Update session", [{ address: s.wallet, abi: mockAgentWalletAbi, functionName: "grantSession", args: [cfg.agent, expiry(), cfg.sessionAllowlist, cfg.usdt.address, usdt(cap), 604_800n] }], { success: "Session updated" });
-  const revoke = () =>
-    s?.wallet && run("Revoke session", [{ address: s.wallet, abi: mockAgentWalletAbi, functionName: "revokeSession" }], { success: "Session revoked in one transaction" });
   const topUp = () =>
-    s?.wallet &&
-    run("Top up", [IS_LOCAL
-      ? { address: cfg.usdt.address, abi: mockErc20Abi, functionName: "mint", args: [s.wallet, usdt(fund)] }
-      : { address: cfg.usdt.address, abi: erc20Abi, functionName: "transfer", args: [s.wallet, usdt(fund)] }], { success: `Added $${fund} USD₮ to the agent wallet` });
+    s?.wallet && s.wallet.toLowerCase() !== client.toLowerCase() &&
+    run("Top up", [{ address: cfg.usdt.address, abi: erc20Abi, functionName: "transfer", args: [s.wallet, usdt(fund)] }], { success: `Added $${fund} USD₮ to the agent wallet` });
   const setPayer = () => {
     if (!/^0x[0-9a-fA-F]{40}$/.test(payerInput) || !cfg.agent) return toast.push({ kind: "error", title: "Enter your Altana wallet address" });
     run("Set payer", [
@@ -465,7 +429,7 @@ function AgentWalletCard({ client, cfg }: { client: Address; cfg: AgentConfig })
   return (
     <Card>
       <CardHeader
-        kicker={altana ? "Altana smart agentic wallet" : "Agent wallet · Altana stand-in"}
+        kicker="Altana smart agentic wallet"
         title="Budget & guardrails"
         right={s && <Stamp tone={s.active ? "green" : "ochre"} rotate={-3} className="text-[10px]">{s.active ? "Session live" : s.wallet ? "Inactive" : "No wallet"}</Stamp>}
       />
@@ -499,47 +463,28 @@ function AgentWalletCard({ client, cfg }: { client: Address; cfg: AgentConfig })
                 {s.reasons.map((r) => <li key={r}>{r}</li>)}
               </ul>
             )}
-            {altana ? (
-              <div className="mt-5 border-l-2 border-ink/30 pl-3 text-xs text-muted">
-                Revoke or change the cap from your Altana admin key: <code className="num">pnpm cli altana-revoke</code> ·{" "}
-                <code className="num">altana-setup --cap N</code>. Revocation takes one transaction.
-              </div>
-            ) : (
-              <div className="mt-5 grid grid-cols-3 gap-2">
-                <Input label="Cap $/wk" value={cap} onChange={(e) => setCap(e.target.value.replace(/[^\d.]/g, ""))} />
-                <Input label="Days" value={days} onChange={(e) => setDays(e.target.value.replace(/\D/g, ""))} />
+            <div className="mt-5 border-l-2 border-ink/30 pl-3 text-xs text-muted">
+              {s.wallet.toLowerCase() === client.toLowerCase()
+                ? <>This is your own address, upgraded in place to an Altana smart wallet (EIP-7702). Send USD₮ to it to add budget.</>
+                : <>Add budget by sending USD₮ to this wallet.</>}{" "}
+              The cap, allowlist and expiry are enforced on-chain by Altana, and the session can be revoked in one transaction with your admin key.
+            </div>
+            {s.wallet.toLowerCase() !== client.toLowerCase() && (
+              <div className="mt-4 flex flex-wrap items-end gap-2">
                 <Input label="Top-up $" value={fund} onChange={(e) => setFund(e.target.value.replace(/[^\d.]/g, ""))} />
+                <Button variant="ghost" size="sm" loading={busy === "Top up"} onClick={topUp}>Top up ${fund}</Button>
               </div>
             )}
-            <div className="mt-4 flex flex-wrap gap-2">
-              {!altana && <Button variant="danger" size="sm" loading={busy === "Revoke session"} onClick={revoke}>Revoke now</Button>}
-              {!altana && <Button variant="outline" size="sm" loading={busy === "Update session"} onClick={regrant}>Update session</Button>}
-              <Button variant="ghost" size="sm" loading={busy === "Top up"} onClick={topUp}>Top up ${fund}</Button>
-            </div>
           </>
-        ) : altana ? (
+        ) : (
           <div className="space-y-4 text-sm">
-            <p className="text-muted">Create an Altana smart agentic wallet and grant the Talentify agent a capped session:</p>
-            <pre className="num overflow-x-auto bg-ink px-3 py-2.5 text-[12px] text-paper">pnpm cli altana-setup --cap 250 --days 14</pre>
-            <p className="text-muted">Or point Talentify at an Altana wallet you already granted:</p>
+            <p className="text-muted">
+              Talentify pays from your own Altana smart agentic wallet. You grant the agent a session with a weekly USD₮ cap, an
+              allowlist of exactly the contracts a payout touches, and an expiry. Talentify sets this up with you.
+            </p>
+            <p className="text-muted">Already granted a session to the Talentify agent? Point Talentify at that wallet:</p>
             <Input label="Altana wallet address" value={payerInput} onChange={(e) => setPayerInput(e.target.value.trim())} placeholder="0x…" />
             <Button className="w-full" loading={busy === "Set payer"} onClick={setPayer}>Use this wallet</Button>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            <p className="text-sm text-muted">
-              Create your agent wallet and grant Talentify a session: a weekly USD₮ cap, an allowlist of exactly the contracts a
-              payout touches, and an expiry. On mainnet this is your Altana wallet.
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              <Input label="Cap $/wk" value={cap} onChange={(e) => setCap(e.target.value.replace(/[^\d.]/g, ""))} />
-              <Input label="Days" value={days} onChange={(e) => setDays(e.target.value.replace(/\D/g, ""))} />
-              <Input label="Fund $" value={fund} onChange={(e) => setFund(e.target.value.replace(/[^\d.]/g, ""))} />
-            </div>
-            <Button className="w-full" variant="sun" loading={busy === "Create agent wallet" || busy === "Grant agent session"} onClick={createLocal}>
-              Create wallet &amp; grant session
-            </Button>
-            <div className="text-xs text-muted">Signs: create wallet → grant session → fund (local test USD₮) → set as payer → make agent an approver.</div>
           </div>
         )}
       </div>
@@ -728,7 +673,7 @@ function ClaimsCard({ client, cfg }: { client: Address; cfg: AgentConfig }) {
 function PayrollCsvCard({ client }: { client: Address }) {
   const wagmi = useConfig();
   const toast = useToast();
-  const [csv, setCsv] = useState("@demo-adaeze,20000,Docs sprint — week 48\n@demo-valentina,$12,Spanish release notes");
+  const [csv, setCsv] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function submit() {

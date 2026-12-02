@@ -7,8 +7,8 @@ import { useConnection, useDisconnect } from "wagmi";
 import { Bot, GitMerge, House, LogOut, ScrollText, Sheet, SquarePen, Wallet } from "lucide-react";
 import { shortAddr } from "@talentify/shared";
 import { useAgentConfig, useHydrated } from "@/lib/api";
-import { IS_LOCAL, chain } from "@/lib/wagmi";
-import { ConnectModal, personaOf } from "./connect-modal";
+import { chain } from "@/lib/wagmi";
+import { ConnectModal } from "./connect-modal";
 import { Mark } from "./mark";
 
 /** Phone-only "More": everything the bottom bar has no room for, plus account and network. */
@@ -19,7 +19,6 @@ export function MoreView() {
   const cfg = useAgentConfig();
   const hydrated = useHydrated();
   const [open, setOpen] = useState(false);
-  const p = personaOf(address);
   const connected = hydrated && isConnected && !!address;
 
   // wide windows never show a phone screen
@@ -36,11 +35,11 @@ export function MoreView() {
       {connected ? (
         <button onClick={() => setOpen(true)} className="tap flex min-h-[76px] w-full items-center gap-4 border border-ink/15 bg-surface px-4 text-left">
           <span className="display grid h-12 w-12 shrink-0 place-items-center bg-note text-[20px] text-paper">
-            {p ? p.short.split(" ").map((w) => w[0]).join("").slice(0, 2) : <Wallet className="h-5 w-5" strokeWidth={1.6} />}
+            <Wallet className="h-5 w-5" strokeWidth={1.6} />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="display block truncate text-[24px] leading-tight">{p?.short ?? "Your wallet"}</span>
-            <span className="num block truncate text-xs text-muted">{p ? `${p.roleLabel} · ` : ""}{shortAddr(address)}</span>
+            <span className="display block truncate text-[24px] leading-tight">Your wallet</span>
+            <span className="num block truncate text-xs text-muted">{shortAddr(address)}</span>
           </span>
           <span className="label">Switch</span>
         </button>
@@ -79,7 +78,7 @@ export function MoreView() {
         <Mark size={30} />
         <div className="label flex items-center gap-2">
           <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-brand-2" />
-          {chain.name}{IS_LOCAL ? " · demo" : ""}
+          {chain.name}
         </div>
         {cfg.data && <div className="num text-[11px] text-muted">Registry {shortAddr(cfg.data.registry)} · tag {cfg.data.attributionCode}</div>}
       </div>

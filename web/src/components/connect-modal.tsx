@@ -4,21 +4,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useConnect, useConnection, useConnectors, useDisconnect, type Connector } from "wagmi";
 import { shortAddr } from "@talentify/shared";
-import { IS_LOCAL, PERSONAS, chain } from "@/lib/wagmi";
+import { chain } from "@/lib/wagmi";
 import { Button, Spinner, cx } from "./ui";
 import { GuillocheBand, Microprint, Rosette, Stamp } from "./ornaments";
-
-const ROLE: Record<(typeof PERSONAS)[number]["role"], { label: string; tone: "green" | "blue" | "ochre" }> = {
-  client: { label: "Client", tone: "blue" },
-  contributor: { label: "Contributor", tone: "green" },
-  newcomer: { label: "Unverified", tone: "ochre" },
-};
-
-/** The demo persona behind an address, if any: "Demo client · Lagos DAO" → { short: "Lagos DAO", … }. */
-export function personaOf(address?: string) {
-  const p = PERSONAS.find((x) => x.address.toLowerCase() === address?.toLowerCase());
-  return p ? { ...p, short: p.name.split(" · ")[1] ?? p.name, roleLabel: ROLE[p.role].label } : undefined;
-}
 
 /** Header/page button that opens the wallet modal. */
 export function ConnectButton({ size = "md" }: { size?: "md" | "lg" }) {
@@ -28,15 +16,13 @@ export function ConnectButton({ size = "md" }: { size?: "md" | "lg" }) {
   useEffect(() => setMounted(true), []);
 
   if (!mounted) return <Button size={size} disabled>Connect wallet</Button>;
-  const persona = PERSONAS.find((p) => p.address.toLowerCase() === address?.toLowerCase());
-
   return (
     <>
       <Button size={size} variant={isConnected ? "outline" : "primary"} onClick={() => setOpen(true)} aria-haspopup="dialog">
         {isConnected ? (
           <>
             <span className="h-1.5 w-1.5 rounded-full bg-brand-2" />
-            <span className="num text-[12.5px]">{persona?.name.split(" · ")[1] ?? shortAddr(address)}</span>
+            <span className="num text-[12.5px]">{shortAddr(address)}</span>
           </>
         ) : (
           "Connect wallet"
@@ -90,11 +76,8 @@ export function ConnectModal({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const wallets = connectors.filter((c) => !c.id.startsWith("demo-"));
-  const demos = connectors.filter((c) => c.id.startsWith("demo-"));
+  const wallets = connectors;
   const hasInjected = typeof window !== "undefined" && !!(window as { ethereum?: unknown }).ethereum;
-  const persona = PERSONAS.find((p) => p.address.toLowerCase() === address?.toLowerCase());
-
   return createPortal(
     <div className={cx("fixed inset-0 z-[100] flex items-end justify-center sm:items-center sm:p-4", closing ? "modal-out" : "modal-in")} role="dialog" aria-modal="true" aria-labelledby="connect-title">
       {/* backdrop */}
@@ -114,7 +97,7 @@ export function ConnectModal({ onClose }: { onClose: () => void }) {
 
         <div className="flex items-start justify-between gap-4 border-b-[3px] border-double border-ink/70 bg-surface px-6 pb-4 pt-5 max-sm:sticky max-sm:top-0 max-sm:z-10">
           <div>
-            <div className="label">{chain.name}{IS_LOCAL ? " · demo" : ""}</div>
+            <div className="label">{chain.name}</div>
             <h2 id="connect-title" className="display mt-1 text-[34px] leading-none">
               {isConnected ? <>Your <em className="text-note">wallet.</em></> : <>Connect a <em className="text-note">wallet.</em></>}
             </h2>
@@ -130,8 +113,8 @@ export function ConnectModal({ onClose }: { onClose: () => void }) {
             <div className="relative mb-6 border border-ink/15 bg-paper px-4 py-4">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="label">Connected · {connector?.id.startsWith("demo-") ? "demo persona" : connector?.name}</div>
-                  <div className="display mt-1 text-[24px] leading-none">{persona?.name.split(" · ")[1] ?? "Your account"}</div>
+                  <div className="label">Connected · {connector?.name}</div>
+                  <div className="display mt-1 text-[24px] leading-none">Your account</div>
                 </div>
                 <Stamp tone="green" rotate={-4} className="shrink-0 text-[10px]">Signed in</Stamp>
               </div>
@@ -193,43 +176,6 @@ export function ConnectModal({ onClose }: { onClose: () => void }) {
               );
             })}
           </div>
-
-          {/* local personas */}
-          {IS_LOCAL && demos.length > 0 && (
-            <div className="mt-6">
-              <div className="mb-2 flex items-baseline justify-between">
-                <span className="label">Demo personas</span>
-                <span className="text-[11px] text-muted">Local chain only, signed by anvil</span>
-              </div>
-              <div className="grid grid-cols-2 gap-2.5">
-                {demos.map((c) => {
-                  const p = PERSONAS.find((x) => `demo-${x.address.toLowerCase()}` === c.id);
-                  if (!p) return null;
-                  const role = ROLE[p.role];
-                  const active = connector?.id === c.id;
-                  return (
-                    <button
-                      key={c.uid}
-                      onClick={() => pick(c)}
-                      disabled={!!pending}
-                      className={cx(
-                        "group relative overflow-hidden border bg-paper px-3.5 pb-3 pt-3 text-left transition-all hover:-translate-y-0.5 hover:shadow-[4px_4px_0_rgba(20,33,27,.85)] disabled:opacity-60",
-                        active ? "border-note ring-2 ring-note/30" : "border-ink/25 hover:border-ink",
-                      )}
-                    >
-                      <Rosette size={70} rings={3} strokeWidth={0.4} className="absolute -right-4 -top-4 text-note opacity-25 transition-transform duration-700 group-hover:rotate-90" />
-                      <Stamp tone={role.tone} rotate={-3} className="relative text-[8.5px]">{role.label}</Stamp>
-                      <div className="display relative mt-2.5 text-[21px] leading-none">{p.name.split(" · ")[1]}</div>
-                      <div className="relative mt-1.5 flex items-center justify-between">
-                        <span className="num text-[11px] text-muted">{shortAddr(p.address)}</span>
-                        {pending === c.uid ? <Spinner className="h-3 w-3" /> : active ? <span className="label !text-note">Active</span> : null}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
 
           {error && (
             <div className="mt-5 border-l-4 border-rose bg-rose-soft px-3 py-2 text-[13px] text-ink-2">

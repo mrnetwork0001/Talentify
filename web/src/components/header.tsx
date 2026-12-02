@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { shortAddr } from "@talentify/shared";
-import { IS_LOCAL, chain } from "@/lib/wagmi";
+import { chain } from "@/lib/wagmi";
 import { fmtAmount, useAgentConfig, useLedger } from "@/lib/api";
 import { cx } from "./ui";
 import { ConnectButton } from "./connect-modal";
@@ -145,7 +145,7 @@ export function Header() {
           <Link href="/client" onClick={() => setOpen(false)} className="flex h-12 w-full items-center justify-center bg-ink text-[15px] font-semibold text-paper">
             Open the client desk
           </Link>
-          <div className="label mt-3 text-center !text-[10px]">{chain.name}{IS_LOCAL ? " · demo" : ""}</div>
+          <div className="label mt-3 text-center !text-[10px]">{chain.name}</div>
         </div>
       </div>
     </header>
@@ -202,7 +202,7 @@ export function Footer() {
           <div className="label mb-2">On-chain</div>
           {cfg.data ? (
             <>
-              <div className="leaders text-xs"><span className="text-muted">Network</span><span className="num">{chain.name}{IS_LOCAL ? " · demo" : ""}</span></div>
+              <div className="leaders text-xs"><span className="text-muted">Network</span><span className="num">{chain.name}</span></div>
               <div className="leaders text-xs"><span className="text-muted">Registry</span><span className="num">{shortAddr(cfg.data.registry)}</span></div>
               <div className="leaders text-xs"><span className="text-muted">Agent</span><span className="num">{shortAddr(cfg.data.agent)}</span></div>
               <div className="leaders text-xs"><span className="text-muted">Tag</span><span className="num">{cfg.data.attributionCode}</span></div>

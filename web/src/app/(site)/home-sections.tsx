@@ -129,7 +129,7 @@ export function PayoutTriggers() {
         <div className="relative min-h-[360px] overflow-hidden border border-ink/15 bg-surface p-6 sm:p-8">
           <Rosette size={420} rings={6} strokeWidth={0.35} className="spin-slow pointer-events-none absolute -right-32 -top-32 text-note opacity-[0.08]" />
           <div key={i} className="rise relative">
-            {TRIGGERS[i].key === "merge" && <MergeScene payee={gh?.contributor?.githubHandle ?? "demo-putri"} amount={gh ? fmtAmount(gh.amount, gh.token) : "Rp 246,701"} title={gh?.description ?? "Add Bahasa Indonesia translations"} />}
+            {TRIGGERS[i].key === "merge" && <MergeScene payee={gh?.contributor?.githubHandle ?? "qa-tester"} amount={gh ? fmtAmount(gh.amount, gh.token) : "Rp 246,701"} title={gh?.description ?? "Add Bahasa Indonesia translations"} />}
             {TRIGGERS[i].key === "payroll" && <PayrollScene />}
             {TRIGGERS[i].key === "desk" && <DeskScene />}
             {TRIGGERS[i].key === "claim" && <ClaimScene />}
@@ -146,7 +146,7 @@ function MergeScene({ payee, amount, title }: { payee: string; amount: string; t
       <div className="border border-ink/20 bg-paper/70 p-4">
         <div className="flex items-center gap-2 text-[13px]">
           <span className="seq inline-flex items-center gap-1.5 rounded-full bg-[#8250df] px-2.5 py-0.5 text-[11px] font-semibold text-white" style={{ animationDelay: "500ms" }}>⮕ Merged</span>
-          <span className="num text-muted">talentify-demo/website #7</span>
+          <span className="num text-muted">your-org/website #7</span>
         </div>
         <div className="mt-2 text-[17px] font-semibold">{title}</div>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
@@ -172,7 +172,7 @@ function MergeScene({ payee, amount, title }: { payee: string; amount: string; t
 }
 
 function PayrollScene() {
-  const lines = ["@demo-adaeze,20000,Docs sprint — week 48", "@demo-valentina,$12,Spanish release notes", "@demo-putri,$15,Bahasa QA pass"];
+  const lines = ["@docs-writer,20000,Docs sprint — week 48", "@translator,$12,Spanish release notes", "@qa-tester,$15,Bahasa QA pass"];
   return (
     <div>
       <div className="ledger-lines num border border-ink/20 bg-white/60 px-4 py-2 text-[13px] leading-8">
@@ -198,7 +198,7 @@ function DeskScene() {
       <div className="flex items-center justify-between border border-ink/20 bg-paper/70 px-4 py-4">
         <div>
           <div className="display text-[21px]">Fix WalletConnect reconnect bug</div>
-          <div className="mt-1 text-xs text-muted">@demo-tunde · Self ✓ · paid in cNGN</div>
+          <div className="mt-1 text-xs text-muted">@frontend-dev · Self ✓ · paid in cNGN</div>
         </div>
         <div className="relative h-10 w-28">
           <Stamp tone="ochre" rotate={-3} className="seq-out absolute right-0 top-1 text-[10px]">Pending</Stamp>
@@ -210,7 +210,7 @@ function DeskScene() {
         items={[
           ["Client approves", "one click, signed on-chain"],
           ["Autopilot picks it up", "batches approved work per client"],
-          ["₦77,500 settled to @demo-tunde", "Self proof re-checked at payout"],
+          ["₦77,500 settled to @frontend-dev", "Self proof re-checked at payout"],
         ]}
         start={600}
       />

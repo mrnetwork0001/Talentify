@@ -1,14 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useConnection, useReadContract } from "wagmi";
 import { erc20Abi, type Address } from "viem";
 import { fmtUsdt, shortAddr, talentifyRegistryAbi, type ContributorDTO } from "@talentify/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { fmtAmount, post, tokenOf, useAgentConfig, useContributions, useMe, useSelf, type AgentConfig } from "@/lib/api";
 import { useTx } from "@/lib/tx";
-import { IS_LOCAL } from "@/lib/wagmi";
+import { clearSelfSession, savedSelfSession, startSelfSession, useSelfAgent, useSelfStage, type SelfSession } from "@/lib/self-linked";
 import { ConnectButton } from "@/components/header";
 import { useToast } from "@/components/toast";
 import { Addr, Button, Card, CardHeader, Empty, Input, Select, StatusBadge, cx, timeAgo } from "@/components/ui";
@@ -48,7 +48,6 @@ function Gate() {
           receive the exact amount whenever a client approves your work or merges your PR.
         </p>
         <div className="mt-8"><ConnectButton size="lg" /></div>
-        {IS_LOCAL && <p className="mt-4 text-xs text-muted">Local demo: try <b>Adaeze</b> or <b>Valentina</b>, or <b>Newcomer · Bola</b> to see verification.</p>}
       </div>
       <div className="relative mx-auto hidden aspect-square w-full max-w-sm md:block">
         <Rosette size={380} rings={7} strokeWidth={0.45} className="spin-slow absolute inset-0 h-full w-full text-note opacity-60" />
@@ -67,32 +66,48 @@ function Verify({ address, cfg }: { address: Address; cfg: AgentConfig }) {
   const s = self.data;
   const [token, setToken] = useState<string>(cfg.tokens[0]?.address ?? "");
   const [gh, setGh] = useState("");
-  const [simulating, setSimulating] = useState(false);
   const { run, busy } = useTx(cfg.attributionCode);
   const toast = useToast();
   const qc = useQueryClient();
-  const ready = !!s?.verified && !!s?.fresh;
+  // Self "linked" mode: Self generates the agent key and this wallet owns it (the real-world path).
+  const [session, setSession] = useState<SelfSession | null>(null);
+  const [manualId, setManualId] = useState("");
+  const [starting, setStarting] = useState(false);
+  useEffect(() => setSession(savedSelfSession(address)), [address]);
+  const stage = useSelfStage(session);
+  const linked = useSelfAgent(cfg.addresses.selfRegistry, address, {
+    agentAddress: session?.agentAddress,
+    agentId: /^\d+$/.test(manualId.trim()) ? BigInt(manualId.trim()) : undefined,
+  });
+  const direct = !!s?.verified && !!s?.fresh;
+  const ready = direct || linked.ready;
 
-  async function simulate() {
-    setSimulating(true);
+  async function startSelf() {
+    setStarting(true);
     try {
-      await post("/api/self/simulate", { address });
-      await self.refetch();
+      setManualId("");
+      setSession(await startSelfSession(address));
     } catch (e) {
-      toast.push({ kind: "error", title: "Simulation failed", detail: (e as Error).message });
+      toast.push({ kind: "error", title: "Couldn't reach Self", detail: (e as Error).message });
     } finally {
-      setSimulating(false);
+      setStarting(false);
     }
   }
 
   async function register() {
     const handle = gh.replace(/^@/, "").trim();
-    const ok = await run("Register", [{ address: cfg.registry, abi: talentifyRegistryAbi, functionName: "registerSelfAgent", args: [token as Address, handle] }], { success: "You're a verified Talentify contributor" });
-    if (ok) await qc.invalidateQueries();
+    const call = direct
+      ? { address: cfg.registry, abi: talentifyRegistryAbi, functionName: "registerSelfAgent" as const, args: [token as Address, handle] as const }
+      : { address: cfg.registry, abi: talentifyRegistryAbi, functionName: "registerSelfOwner" as const, args: [linked.agentId!, token as Address, handle] as const };
+    const ok = await run("Register", [call], { success: "You're a verified Talentify contributor" });
+    if (ok) {
+      clearSelfSession(address);
+      await qc.invalidateQueries();
+    }
   }
 
   const steps = [
-    ["Get a Self Agent ID", s?.registered ? (s.fresh ? `Agent #${s.agentId} · proof fresh` : `Agent #${s.agentId} · proof expired — refresh it in Self`) : "Register this wallet as your agent in the Self app — a zero-knowledge passport check. Nothing personal is shared."],
+    ["Get a Self Agent ID", linked.ready ? `Agent #${linked.agentId} · owned by this wallet · proof fresh` : s?.registered ? (s.fresh ? `Agent #${s.agentId} · proof fresh` : `Agent #${s.agentId} · proof expired — refresh it in Self`) : "Scan a QR code with the Self app — a zero-knowledge passport check. Nothing personal is shared, and your wallet stays yours."],
     ["Choose how you're paid", "cNGN, IDRX, wARS, wBRL, wMXN or wCOP — change it any time."],
     ["Get approved, get paid", "Approved work or a merged bounty PR arrives as the exact amount, atomically."],
   ];
@@ -127,27 +142,46 @@ function Verify({ address, cfg }: { address: Address; cfg: AgentConfig }) {
         <div className="space-y-5 p-5">
           {!ready ? (
             <>
-              <div className="relative grid aspect-[4/3] place-items-center overflow-hidden border border-ink/15 bg-paper">
-                <Rosette size={340} rings={6} strokeWidth={0.4} className="spin-slow absolute h-full w-full text-note opacity-25" />
-                <Seal text="SELF · ZERO KNOWLEDGE" size={128} className="rounded-full bg-paper text-note">
-                  <span className="display text-3xl">{s?.registered ? "!" : "?"}</span>
-                </Seal>
-              </div>
-              <div className="text-sm text-muted">
-                {s?.registered && !s.fresh
-                  ? "Your Self proof has expired. Refresh it in the Self app, then check again."
-                  : <>This wallet isn't a Self agent yet. Register it with Self (<a className="underline" href="https://docs.self.xyz/docs/agent-id/overview/" target="_blank" rel="noreferrer">how</a>), then check again.</>}
-              </div>
-              <div className="flex gap-2">
-                <Button variant="outline" className="flex-1" loading={self.isFetching} onClick={() => self.refetch()}>Check again</Button>
-                {cfg.local && <Button variant="sun" className="flex-1" loading={simulating} onClick={simulate}>Simulate Self app</Button>}
-              </div>
-              {cfg.local && <div className="border-l-4 border-amber bg-amber-soft px-3 py-2 text-[12.5px] text-ink-2"><b>Local chain.</b> “Simulate” registers this wallet in the local Self registry stand-in, as the Self app would on mainnet.</div>}
+              {session?.qrImageBase64 && !linked.exists ? (
+                <div className="space-y-3">
+                  <img src={`data:image/png;base64,${session.qrImageBase64}`} alt="Scan with the Self app" className="mx-auto aspect-square w-full max-w-[280px] border border-ink/15 bg-white p-2" />
+                  {session.deepLink && <a href={session.deepLink} className="block border border-ink bg-ink px-4 py-3 text-center text-sm font-semibold text-paper md:hidden">Open in the Self app</a>}
+                  <ol className="list-decimal space-y-1 pl-5 text-[13px] text-ink-2">
+                    <li>Open the Self app (<a className="underline" href="https://self.xyz" target="_blank" rel="noreferrer">get it</a>) and scan this code.</li>
+                    <li>Scan your passport or ID card when it asks.</li>
+                    <li>Keep this page open: it finishes by itself once Self writes the proof on Celo.</li>
+                  </ol>
+                  <div className="label flex items-center gap-2"><span className="pulse-dot h-1.5 w-1.5 rounded-full bg-brand-2" />Self status: {stage ?? "waiting for scan"}</div>
+                </div>
+              ) : session && !linked.exists ? (
+                <div className="border border-ink/15 bg-paper px-3 py-3 text-sm text-ink-2">
+                  <span className="label mb-1 flex items-center gap-2"><span className="pulse-dot h-1.5 w-1.5 rounded-full bg-brand-2" />Waiting for Self · {stage ?? "pending"}</span>
+                  Finish the passport check in the Self app. This page picks it up from Celo automatically.
+                </div>
+              ) : linked.agentId !== undefined ? (
+                <div className="border border-ink/15 bg-paper px-3 py-3 text-sm">
+                  <b>Self agent #{linked.agentId.toString()}</b>
+                  <div className="mt-1 text-muted">
+                    {linked.loading ? "Checking Celo…"
+                      : !linked.exists ? "No Self agent with that number."
+                      : !linked.ownerOk ? "That agent isn't owned by this wallet. Connect the wallet you used with Self."
+                      : !linked.human ? "That agent has no human proof."
+                      : !linked.fresh ? "Its proof has expired. Refresh it in the Self app."
+                      : "Ready."}
+                  </div>
+                </div>
+              ) : (
+                <div className="text-sm text-muted">
+                  One passport check in the Self app proves you're a real, unique person. Self creates an agent owned by <b>this wallet</b>; your payouts still arrive here.
+                </div>
+              )}
+              <Button variant="sun" className="w-full" size="lg" loading={starting} onClick={startSelf}>{session ? "Start a new Self session" : "Verify with Self"}</Button>
+              <Input label="Already have a Self Agent ID? Its number" inputMode="numeric" value={manualId} onChange={(e) => setManualId(e.target.value.replace(/[^\d]/g, ""))} placeholder="e.g. 142" />
             </>
           ) : (
             <>
               <div className="flex items-center justify-between border border-note/30 bg-brand-soft/50 px-3 py-2.5 text-sm">
-                <span>Self agent <b>#{s!.agentId}</b> · proof fresh</span>
+                <span>Self agent <b>#{direct ? s!.agentId : linked.agentId?.toString()}</b> · proof fresh</span>
                 <Stamp tone="green" rotate={-3} className="text-[9px]">Verified</Stamp>
               </div>
               <Select label="Get paid in" value={token} onChange={(e) => setToken(e.target.value)}>

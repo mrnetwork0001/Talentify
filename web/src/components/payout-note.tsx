@@ -15,7 +15,7 @@ export function PayoutNote({ p, className, stamp = true, blank, live }: { p?: Co
   const value = p && token ? Number(formatUnits(BigInt(p.amount), token.decimals)) : 31000;
   const prefix = token?.prefix.trim() ?? "₦";
   const amount = fmt(value);
-  const payee = p ? (p.contributor?.githubHandle ? `@${p.contributor.githubHandle}` : p.contributor?.selfAgentId ?? "Verified contributor") : "@adaeze";
+  const payee = p ? (p.contributor?.githubHandle ? `@${p.contributor.githubHandle}` : p.contributor?.selfAgentId ?? "Verified contributor") : "@docs-writer";
   const words = amountInWords(value, token?.currency ?? "NGN");
   const date = p?.paidAt ? new Date(p.paidAt * 1000).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : "Specimen";
 

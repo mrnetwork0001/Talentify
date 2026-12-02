@@ -21,8 +21,8 @@ import {
 } from "lucide-react";
 import { shortAddr } from "@talentify/shared";
 import { useContributions, useHydrated, usePendingHeld, useSession } from "@/lib/api";
-import { IS_LOCAL, chain } from "@/lib/wagmi";
-import { ConnectButton, ConnectModal, personaOf } from "./connect-modal";
+import { chain } from "@/lib/wagmi";
+import { ConnectButton, ConnectModal } from "./connect-modal";
 import { Ticker } from "./header";
 import { Mark } from "./mark";
 import { cx } from "./ui";
@@ -227,27 +227,25 @@ function SidebarFooter() {
   const { mutateAsync: disconnect } = useDisconnect();
   const [open, setOpen] = useState(false);
   const hydrated = useHydrated();
-  const p = personaOf(address);
   const connected = hydrated && isConnected && !!address;
-  const initials = p ? p.short.split(" ").map((w) => w[0]).join("").slice(0, 2) : null;
 
   return (
     <div className="space-y-3 border-t border-ink/15 p-3 rail:px-2">
-      <div className="label flex items-center gap-2 px-1 !text-[10px] rail:justify-center rail:px-0" title={`${chain.name}${IS_LOCAL ? " · local demo" : ""}`}>
+      <div className="label flex items-center gap-2 px-1 !text-[10px] rail:justify-center rail:px-0" title={chain.name}>
         <span className="pulse-dot h-1.5 w-1.5 shrink-0 rounded-full bg-brand-2" />
-        <span className="truncate rail:hidden">{chain.name}{IS_LOCAL ? " · demo" : ""}</span>
-        <span className="hidden rail:inline">{IS_LOCAL ? "Demo" : "Celo"}</span>
+        <span className="truncate rail:hidden">{chain.name}</span>
+        <span className="hidden rail:inline">Celo</span>
       </div>
 
       {connected ? (
         <div className="flex items-center gap-2.5 rail:flex-col rail:gap-1.5">
           <button onClick={() => setOpen(true)} title="Switch wallet" className="flex min-w-0 flex-1 items-center gap-2.5 text-left rail:flex-none">
             <span className="display grid h-10 w-10 shrink-0 place-items-center bg-note text-[17px] text-paper">
-              {initials ?? <Wallet className="h-[18px] w-[18px]" strokeWidth={1.6} />}
+              <Wallet className="h-[18px] w-[18px]" strokeWidth={1.6} />
             </span>
             <span className="min-w-0 rail:hidden">
-              <span className="block truncate text-[14px] font-semibold leading-tight">{p?.short ?? "Your wallet"}</span>
-              <span className="num block truncate text-[11px] text-muted">{p ? `${p.roleLabel} · ` : ""}{shortAddr(address)}</span>
+              <span className="block truncate text-[14px] font-semibold leading-tight">Your wallet</span>
+              <span className="num block truncate text-[11px] text-muted">{shortAddr(address)}</span>
             </span>
           </button>
           <button onClick={() => disconnect()} aria-label="Disconnect" title="Disconnect" className="grid h-9 w-9 shrink-0 place-items-center text-ink-2 transition-colors hover:bg-rose-soft hover:text-rose">
