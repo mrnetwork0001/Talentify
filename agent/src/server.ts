@@ -58,6 +58,8 @@ app.get("/api/config", (c) =>
     addresses: cfg.addresses,
     attributionCode: cfg.attributionCode,
     autopay: cfg.autopay,
+    // Without a Textile live key the client's wallet co-signs each quote's taker proof when paying.
+    takerProofRequired: cfg.providers.fx === "textile" && !cfg.textile.apiKey,
     providers: { fx: tf.fx.name, wallet: tf.wallet.name, identity: tf.self.name },
     erc8004: { agentId: tf.agentId()?.toString() ?? null, scanUrl: cfg.erc8004.scanUrl, registration: tf.store.data.agentRegistration ?? null },
     x402: { enabled: cfg.x402.enabled, claimPrice: cfg.x402.claimPrice, lookup: !!cfg.x402.lookupUrl },
@@ -138,10 +140,15 @@ app.get("/api/quote", async (c) => {
 });
 
 /** Anyone may nudge the agent; it only ever pays approved work, within the client's wallet session. */
-app.post("/api/payouts/:id/execute", async (c) => c.json(await tf.pay([hex32.parse(c.req.param("id")) as Hex])));
+const takerProof = z.object({ nonce: hex32, issuedAt: z.number().int().positive(), signature: z.string().regex(/^0x[0-9a-fA-F]+$/) });
+const takerProofs = z.record(z.string(), takerProof).optional();
+app.post("/api/payouts/:id/execute", async (c) => {
+  const { takerProofs: proofs } = await body(c, z.object({ takerProofs }));
+  return c.json(await tf.pay([hex32.parse(c.req.param("id")) as Hex], { takerProofs: proofs as never }));
+});
 app.post("/api/payroll", async (c) => {
-  const { ids } = await body(c, z.object({ ids: z.array(hex32).min(1).max(25) }));
-  return c.json(await tf.pay(ids as Hex[]));
+  const { ids, takerProofs: proofs } = await body(c, z.object({ ids: z.array(hex32).min(1).max(25), takerProofs }));
+  return c.json(await tf.pay(ids as Hex[], { takerProofs: proofs as never }));
 });
 app.post("/api/payroll/csv", async (c) => {
   const b = await body(c, z.object({ client: address, csv: z.string().min(3).max(20_000), signature: sig }));

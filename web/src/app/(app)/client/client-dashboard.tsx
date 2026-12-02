@@ -30,6 +30,7 @@ import {
   type AgentConfig,
 } from "@/lib/api";
 import { useTx } from "@/lib/tx";
+import { signTakerProofs, type TakerProof } from "@/lib/taker-proof";
 import { ConnectButton } from "@/components/header";
 import { PayoutNote } from "@/components/payout-note";
 import { useToast } from "@/components/toast";
@@ -729,6 +730,8 @@ function ContributionsTable({ rows, loading, cfg, client }: { rows: Contribution
   const toast = useToast();
   const held = usePendingHeld();
   const [paying, setPaying] = useState<string | null>(null);
+  const session = useSession(client);
+  const wagmi = useConfig();
   const shown = filter === "all" ? rows : rows.filter((r) => r.status === filter);
   const approvedIds = rows.filter((r) => r.status === "approved").map((r) => r.id as string);
   const picked = [...selected].filter((id) => approvedIds.includes(id));
@@ -736,7 +739,17 @@ function ContributionsTable({ rows, loading, cfg, client }: { rows: Contribution
   async function pay(ids: string[], key: string) {
     setPaying(key);
     try {
-      const r = await post<{ txHash: Hex }>(ids.length === 1 ? `/api/payouts/${ids[0]}/execute` : "/api/payroll", ids.length === 1 ? {} : { ids });
+      let takerProofs: Record<string, TakerProof> | undefined;
+      if (cfg.takerProofRequired) {
+        // The paying wallet is the client's own address (Altana, EIP-7702): its owner co-signs the quote.
+        if (!session.data?.wallet || session.data.wallet.toLowerCase() !== client.toLowerCase()) {
+          throw new Error("Connect the wallet that owns your Altana agent wallet to co-sign the quote.");
+        }
+        const tokens = rows.filter((r) => ids.includes(r.id)).map((r) => r.token as Address);
+        toast.push({ kind: "info", title: "Sign the quote request", detail: "Your wallet signs Textile's 'I control this wallet' message. No money moves, no gas." });
+        takerProofs = await signTakerProofs(wagmi, session.data.wallet, tokens);
+      }
+      const r = await post<{ txHash: Hex }>(ids.length === 1 ? `/api/payouts/${ids[0]}/execute` : "/api/payroll", ids.length === 1 ? { takerProofs } : { ids, takerProofs });
       toast.push({ kind: "success", title: ids.length === 1 ? "Paid" : `Paid ${ids.length} contributions in one transaction`, detail: r.txHash });
       setSelected(new Set());
     } catch (e) {

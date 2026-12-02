@@ -39,7 +39,7 @@ import {
 import { ANVIL_KEYS, type Config } from "./config.ts";
 import { makeClients, type Clients, type Wallet } from "./chain.ts";
 import { Store } from "./store.ts";
-import { LocalTextile, TextileFx, type FxProvider, type FxQuote, type TxRequest } from "./providers/fx.ts";
+import { LocalTextile, TextileFx, type FxProvider, type FxQuote, type TxRequest, type TakerProof } from "./providers/fx.ts";
 import { AltanaWallet, LocalAgentWallet, type AgentWallet } from "./providers/wallet.ts";
 import { SelfAgentId, type SelfStatus } from "./providers/identity.ts";
 import { erc8004Abi, feedbackCall, registerAgent, registrationFile, reputationSummary, setAgentURI } from "./providers/erc8004.ts";
@@ -386,7 +386,7 @@ export class Talentify {
    * one Textile quote per currency (taker = the wallet), approve → swap → approve → settle × n → ERC-8004 feedback.
    * Every guardrail is checked here first; the registry and the wallet re-check them on-chain.
    */
-  async pay(ids: Hex[]): Promise<{ txHash: Hex; receipts: ReceiptDTO[] }> {
+  async pay(ids: Hex[], opts: { takerProofs?: Record<string, TakerProof> } = {}): Promise<{ txHash: Hex; receipts: ReceiptDTO[] }> {
     const unique = [...new Set(ids.map((i) => i.toLowerCase() as Hex))];
     if (!unique.length) throw new AgentError("Nothing to pay");
     for (const id of unique) if (this.inflight.has(id)) throw new AgentError("A payout is already in progress for one of these contributions", 409);
@@ -425,7 +425,10 @@ export class Talentify {
         groups.set(r.token, g);
       }
       const signTakerProof = this.wallet.takerProofSigner?.(client);
-      for (const g of groups.values()) g.quote = await this.fx.quote({ taker: payer, buyToken: g.token, buyAmount: g.total, signTakerProof });
+      const proofs = Object.fromEntries(Object.entries(opts.takerProofs ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
+      for (const g of groups.values()) {
+        g.quote = await this.fx.quote({ taker: payer, buyToken: g.token, buyAmount: g.total, signTakerProof, takerProof: proofs[g.token.address.toLowerCase()] });
+      }
       const totalPays = [...groups.values()].reduce((s, g) => s + g.quote!.takerPays, 0n);
       if (BigInt(session.remainingUsdt) < totalPays) {
         throw new AgentError(`Needs ${formatUnits(totalPays, 6)} USD₮ but only ${formatUnits(BigInt(session.remainingUsdt), 6)} remains under the session cap`, 403);

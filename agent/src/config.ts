@@ -118,7 +118,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       lookupUrl: e.X402_LOOKUP_URL,
     },
     quoteTtlSeconds: e.QUOTE_TTL_SECONDS,
-    autopay: e.AUTOPAY ?? true,
+    // Autopay needs quotes without a human: a Textile live key on mainnet (else the client co-signs at Pay).
+    autopay: e.AUTOPAY ?? (fx !== "textile" || !!e.TEXTILE_API_KEY),
     pollIntervalMs: e.POLL_INTERVAL_MS,
     maxPayoutsPerMinute: e.MAX_PAYOUTS_PER_MINUTE,
     httpRateLimitPerMin: e.HTTP_RATE_LIMIT_PER_MIN,

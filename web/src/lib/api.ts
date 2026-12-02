@@ -17,6 +17,8 @@ export interface AgentConfig {
   addresses: { registry: Address; usdt: Address; textileReactor: Address; selfRegistry: Address; erc8004Identity: Address; erc8004Reputation: Address; walletFactory: Address | null };
   attributionCode: string;
   autopay: boolean;
+  /** No Textile live key: the client co-signs each quote when paying. */
+  takerProofRequired?: boolean;
   providers: { fx: string; wallet: string; identity: string };
   erc8004: { agentId: string | null; scanUrl: string; registration: { txHash: Hex } | null };
   x402: { enabled: boolean; claimPrice: string; lookup: boolean };

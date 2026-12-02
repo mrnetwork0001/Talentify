@@ -35,10 +35,17 @@ export interface FxPreview {
 
 export interface FxProvider {
   readonly name: string;
-  quote(req: { taker: Address; buyToken: Token; buyAmount: bigint; signTakerProof?: TakerProofSigner }): Promise<FxQuote>;
+  quote(req: { taker: Address; buyToken: Token; buyAmount: bigint; signTakerProof?: TakerProofSigner; takerProof?: TakerProof }): Promise<FxQuote>;
   preview(req: { buyToken: Token; buyAmount?: bigint; sellAmount?: bigint }): Promise<FxPreview>;
   /** Report the settlement tx (courtesy; Textile reconciles on-chain). */
   submit(q: FxQuote, txHash: Hex): Promise<void>;
+}
+
+/** Textile TakerControl proof: the taker wallet's owner signs {taker, chainId, nonce, issuedAt}. */
+export interface TakerProof {
+  nonce: Hex;
+  issuedAt: number;
+  signature: Hex;
 }
 
 export type TakerProofSigner = (typed: {
@@ -91,7 +98,7 @@ export class TextileFx implements FxProvider {
     return { buyAmount: buy, takerPays: pays, rate: rateOf(buy, req.buyToken, pays) };
   }
 
-  async quote(req: { taker: Address; buyToken: Token; buyAmount: bigint; signTakerProof?: TakerProofSigner }): Promise<FxQuote> {
+  async quote(req: { taker: Address; buyToken: Token; buyAmount: bigint; signTakerProof?: TakerProofSigner; takerProof?: TakerProof }): Promise<FxQuote> {
     const body: Record<string, unknown> = {
       chainId: this.cfg.chainId,
       sellToken: this.usdt.address,
@@ -100,7 +107,9 @@ export class TextileFx implements FxProvider {
       taker: req.taker,
       builderCodes: [this.cfg.attributionCode],
     };
-    if (!this.cfg.textile.apiKey) {
+    if (!this.cfg.textile.apiKey && req.takerProof) {
+      body.takerProof = req.takerProof; // signed by the wallet's owner (client co-sign)
+    } else if (!this.cfg.textile.apiKey) {
       if (!req.signTakerProof) throw new Error("Textile needs TEXTILE_API_KEY or a taker-proof signer for the payer wallet");
       const nonce = keccak256(toHex(`${req.taker}:${Date.now()}:${Math.random()}`));
       const issuedAt = Date.now();

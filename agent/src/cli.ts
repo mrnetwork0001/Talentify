@@ -1,6 +1,8 @@
 #!/usr/bin/env -S tsx
 import { Command } from "commander";
-import { getAddress, parseUnits, type Address, type Hex } from "viem";
+import { getAddress, keccak256, parseUnits, toHex, type Address, type Hex } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import type { TakerProof } from "./providers/fx.ts";
 import { SelfAgent } from "@selfxyz/agent-sdk";
 import { fmtToken, fmtUsdt } from "@talentify/shared";
 import { ANVIL_KEYS, loadConfig } from "./config.ts";
@@ -30,6 +32,33 @@ program.command("register-agent").description("Register the agent's ERC-8004 ide
     const t = await agent();
     const r = await t.registerAgent(o.uri);
     out(`✓ ERC-8004 agent #${r.agentId} on ${r.registry}\n  tx ${r.txHash}\n  set ERC8004_AGENT_ID=${r.agentId}`, r);
+  }));
+
+program.command("quote-check").description("Read-only: request a firm Textile quote for the client's agent wallet as taker, signed through the session. Sends nothing.")
+  .option("--token <symbol>", "payout token", "cNGN").option("--amount <units>", "exact amount the contributor receives", "500")
+  .action(run(async (o) => {
+    const t = await agent();
+    const client = clientAddr(t, {});
+    const payer = await t.wallet.walletOf(client);
+    if (!payer) throw new Error("Client has no agent wallet set as payer");
+    const token = t.tokenBySymbol(o.token);
+    if (!token) throw new Error(`Unknown token ${o.token}`);
+    // As the website does: the wallet's owner (the client) co-signs Textile's TakerControl proof.
+    let takerProof: TakerProof | undefined;
+    if (!t.cfg.textile.apiKey && t.cfg.clientKey) {
+      const admin = privateKeyToAccount(t.cfg.clientKey);
+      const issuedAt = Date.now();
+      const nonce = keccak256(toHex(`${payer}:${issuedAt}:${Math.random()}`));
+      const signature = await admin.signTypedData({
+        domain: { name: "Textile Taker Control", version: "1", chainId: t.cfg.chainId },
+        types: { TakerControl: [{ name: "taker", type: "address" }, { name: "chainId", type: "uint256" }, { name: "nonce", type: "bytes32" }, { name: "issuedAt", type: "uint256" }] },
+        primaryType: "TakerControl",
+        message: { taker: payer, chainId: BigInt(t.cfg.chainId), nonce, issuedAt: BigInt(issuedAt) },
+      });
+      takerProof = { nonce, issuedAt, signature };
+    }
+    const q = await t.fx.quote({ taker: payer, buyToken: token, buyAmount: parseUnits(o.amount, token.decimals), signTakerProof: t.wallet.takerProofSigner?.(client), takerProof });
+    out(`✓ firm quote: ${fmtToken(q.buyAmount, token)} for ${fmtUsdt(q.takerPays)} · taker ${payer} · reactor ${q.reactor ?? "?"} · expires ${new Date(Number(q.expiresAt) * (Number(q.expiresAt) < 1e12 ? 1000 : 1)).toISOString()}`, q);
   }));
 
 program.command("set-agent-uri").description("Point the ERC-8004 identity at the live registration file (after hosting)")
