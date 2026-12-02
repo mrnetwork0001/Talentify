@@ -60,6 +60,11 @@ export class Store {
   constructor(dir: string, chainId: number) {
     mkdirSync(dir, { recursive: true });
     this.file = join(dir, `store-${chainId}.json`);
+    // A new host starts from STORE_SEED_B64 (base64 of a store file: no secrets, only public session data and
+    // receipt enrichments). It is used once, when the volume has no store yet.
+    if (!existsSync(this.file) && process.env.STORE_SEED_B64) {
+      writeFileSync(this.file, Buffer.from(process.env.STORE_SEED_B64, "base64").toString("utf8"));
+    }
     this.data = existsSync(this.file) ? { ...empty(), ...JSON.parse(readFileSync(this.file, "utf8")) } : empty();
   }
 

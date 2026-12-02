@@ -1,0 +1,13 @@
+**/node_modules
+**/.env
+**/.env.*
+!**/.env.example
+agent/data
+web/.next
+contracts/out
+contracts/cache
+contracts/broadcast
+.git
+.claude
+.agents
+*.docx

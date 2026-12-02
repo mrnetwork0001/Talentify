@@ -1,0 +1,25 @@
+# Talentify agent API (Hono + tsx) for a long-lived host with a persistent volume (Railway, Fly, Render).
+# Build from the repo root:  docker build -f Dockerfile.agent -t talentify-agent .
+FROM node:22-slim
+WORKDIR /app
+RUN corepack enable && corepack prepare pnpm@9.15.9 --activate
+
+# Workspace manifests first, for layer caching
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY packages/shared/package.json packages/shared/
+COPY agent/package.json agent/
+RUN pnpm install --frozen-lockfile --filter @talentify/agent...
+
+COPY packages/shared packages/shared
+COPY agent agent
+
+ENV NODE_ENV=production \
+    CHAIN_ID=42220 \
+    DATA_DIR=/data
+# Mount a volume at /data: the store keeps the Altana session record and receipt details.
+VOLUME ["/data"]
+EXPOSE 8787
+WORKDIR /app/agent
+# Secrets (AGENT_PRIVATE_KEY, AGENT_SESSION_PRIVATE_KEY, TEXTILE_API_KEY, X402_API_KEY, …) come from the host's
+# environment, never from a file baked into the image.
+CMD ["node", "--import", "tsx", "src/server.ts"]
