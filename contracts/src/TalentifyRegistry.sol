@@ -82,6 +82,7 @@ contract TalentifyRegistry {
     error NotPayer();
     error SelfRegistryUnset();
     error NotSelfAgent();
+    error NotSelfAgentOwner();
     error SelfProofStale();
     error HumanCapExceeded(uint256 remaining, uint256 requested);
     error Underdelivered(uint256 delivered, uint256 expected);
@@ -444,6 +445,28 @@ contract TalentifyRegistry {
     }
 
     // ─────────────────────────────────────────────────────────────── internals
+
+    /// @notice Self "linked" path: the caller owns Self agent `agentId` (Self generated the agent key and the
+    ///         human's own wallet holds the agent NFT). The human proof is checked on-chain, the nullifier is
+    ///         bound to this contributor, and payouts go to the caller's wallet.
+    function registerSelfOwner(uint256 agentId, address payoutToken, string calldata githubHandle)
+        external
+        returns (bytes32 key)
+    {
+        if (address(selfRegistry) == address(0)) revert SelfRegistryUnset();
+        if (selfRegistry.ownerOf(agentId) != msg.sender) revert NotSelfAgentOwner();
+        if (!selfRegistry.hasHumanProof(agentId)) revert NotSelfAgent();
+        if (!selfRegistry.isProofFresh(agentId)) revert SelfProofStale();
+        key = _register(
+            string.concat("self-agent:", _toString(agentId)),
+            msg.sender,
+            payoutToken,
+            githubHandle,
+            selfRegistry.getHumanNullifier(agentId),
+            true,
+            agentId
+        );
+    }
 
     function _selfCheck(address agent) internal view returns (uint256 agentId, uint256 humanId) {
         if (address(selfRegistry) == address(0)) revert SelfRegistryUnset();

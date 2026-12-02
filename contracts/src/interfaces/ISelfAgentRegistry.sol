@@ -9,4 +9,7 @@ interface ISelfAgentRegistry {
     function isVerifiedAgent(bytes32 agentKey) external view returns (bool);
     function isProofFresh(uint256 agentId) external view returns (bool);
     function getHumanNullifier(uint256 agentId) external view returns (uint256);
+    /// @dev Owner of the agent NFT: the human's own wallet in Self's "linked" mode, else the agent address.
+    function ownerOf(uint256 agentId) external view returns (address);
+    function hasHumanProof(uint256 agentId) external view returns (bool);
 }

@@ -292,6 +292,41 @@ contract TalentifyRegistryTest is Test {
         reg.registerSelfAgent(address(cngn), "");
     }
 
+    function test_linkedSelfAgentOwnerRegistersWithOwnWallet() public {
+        address ifeWallet = makeAddr("ife-metamask");
+        address ifeAgentKey = makeAddr("ife-self-generated-key");
+        uint256 agentId = self.registerLinkedAgent(ifeAgentKey, ifeWallet, 555, uint64(block.timestamp + 30 days));
+        vm.prank(ifeWallet);
+        bytes32 key = reg.registerSelfOwner(agentId, address(wars), "ife");
+        TalentifyRegistry.Contributor memory c = reg.getContributor(key);
+        assertTrue(c.selfLinked);
+        assertEq(c.payoutAddress, ifeWallet);
+        assertEq(c.humanId, 555);
+        assertEq(c.selfAgentNumericId, agentId);
+    }
+
+    function test_onlyTheSelfAgentOwnerCanRegisterIt() public {
+        uint256 agentId =
+            self.registerLinkedAgent(makeAddr("k"), makeAddr("owner"), 556, uint64(block.timestamp + 30 days));
+        vm.expectRevert(TalentifyRegistry.NotSelfAgentOwner.selector);
+        vm.prank(stranger);
+        reg.registerSelfOwner(agentId, address(cngn), "");
+    }
+
+    function test_linkedOwnerNeedsFreshProofAndOneHuman() public {
+        address w = makeAddr("w");
+        uint256 stale = self.registerLinkedAgent(makeAddr("k1"), w, 557, uint64(block.timestamp));
+        vm.expectRevert(TalentifyRegistry.SelfProofStale.selector);
+        vm.prank(w);
+        reg.registerSelfOwner(stale, address(cngn), "");
+
+        address w2 = makeAddr("w2");
+        uint256 dup = self.registerLinkedAgent(makeAddr("k2"), w2, 222, uint64(block.timestamp + 30 days)); // bola's human
+        vm.expectRevert(abi.encodeWithSelector(TalentifyRegistry.HumanAlreadyRegistered.selector, 222));
+        vm.prank(w2);
+        reg.registerSelfOwner(dup, address(cngn), "");
+    }
+
     function test_payoutRequiresFreshSelfProof() public {
         bytes32 id = _approved(bolaKey, 1_000e18);
         self.expireProof(1);
