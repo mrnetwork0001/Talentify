@@ -3,10 +3,15 @@ import { Command } from "commander";
 import { getAddress, keccak256, parseUnits, toHex, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import type { TakerProof } from "./providers/fx.ts";
-import { SelfAgent } from "@selfxyz/agent-sdk";
-import { fmtToken, fmtUsdt } from "@talentify/shared";
+import { SelfAgent, requestRegistration } from "@selfxyz/agent-sdk";
+import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { erc20Abi } from "viem";
+import { x402Client, wrapFetchWithPayment, decodePaymentResponseHeader } from "@x402/fetch";
+import { registerExactEvmScheme } from "@x402/evm/exact/client";
+import { fmtToken, fmtUsdt, talentifyRegistryAbi } from "@talentify/shared";
 import { ANVIL_KEYS, loadConfig } from "./config.ts";
-import { Talentify, explain } from "./talentify.ts";
+import { SIGNED_MESSAGES, Talentify, explain } from "./talentify.ts";
 import { AltanaWallet } from "./providers/wallet.ts";
 import { signGithubBody } from "./providers/github.ts";
 
@@ -210,6 +215,93 @@ program.command("claim-demo").description("Local: a Self-verified contributor ag
     const client = t.clients.makeWallet(ANVIL_KEYS.client).account.address;
     const res = await selfAgent.fetch(`${t.cfg.publicUrl}/x402/claims`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client, amount: o.amount, description: o.desc }) });
     out(`${res.status} ${await res.text()}`, null);
+  }));
+
+// ─────────────────────────────────────────── Self Agent ID + x402 on mainnet
+
+const ENV_FILE = new URL("../.env.mainnet", import.meta.url);
+/** Writes NAME=value into agent/.env.mainnet (replacing any existing line). Values are never printed. */
+function setEnv(name: string, value: string, comment?: string) {
+  let env = readFileSync(ENV_FILE, "utf8");
+  const line = `${name}=${value}`;
+  env = new RegExp(`^#? ?${name}=.*$`, "m").test(env) ? env.replace(new RegExp(`^#? ?${name}=.*$`, "m"), line) : `${env.trimEnd()}\n${comment ? `# ${comment}\n` : ""}${line}\n`;
+  writeFileSync(ENV_FILE, env, { mode: 0o600 });
+}
+
+program.command("self-register").description("Register a Self Agent ID (linked mode): shows the QR on this screen, waits for the Self app, saves the agent key to .env.mainnet")
+  .requiredOption("--as <role>", "claimer (a contributor agent that pays x402) | agent (Talentify's own Self Agent ID)")
+  .option("--human <address>", "wallet that owns the Self agent (default: claimer → client wallet, agent → the Talentify agent wallet)")
+  .action(run(async (o) => {
+    if (!["claimer", "agent"].includes(o.as)) throw new Error("--as must be claimer or agent");
+    const t = await agent();
+    const human = getAddress(o.human ?? (o.as === "agent" ? t.agentAddress! : clientAddr(t, {})));
+    const session = await requestRegistration({ mode: "linked", network: "mainnet", humanAddress: human, disclosures: { minimumAge: 18 } });
+    console.log(`Scan with the Self app (opening it on this screen): ${session.scanUrl}\n  on a phone: ${session.deepLink}\n  owner ${human} · agent ${session.agentAddress} · expires ${session.expiresAt}`);
+    try { execFileSync("open", [session.scanUrl]); } catch { /* print only */ }
+    const r = await session.waitForCompletion({ timeoutMs: 30 * 60_000, pollIntervalMs: 5000 });
+    const key = await session.exportKey();
+    const name = o.as === "agent" ? "SELF_AGENT_PRIVATE_KEY" : "CLAIMER_PRIVATE_KEY";
+    setEnv(name, key, `Self Agent ID #${r.agentId} (${o.as}), owned by ${human}: ${r.agentAddress}`);
+    setEnv(o.as === "agent" ? "SELF_AGENT_ID" : "CLAIMER_SELF_AGENT_ID", String(r.agentId));
+    out(`✓ Self Agent ID #${r.agentId} · agent ${r.agentAddress} · owner ${human} · key saved to .env.mainnet as ${name}`, { agentId: r.agentId, agentAddress: r.agentAddress, owner: human });
+  }));
+
+program.command("claimer-setup").description("Give the claimer agent gas and $0.03 USD₮, register it as a contributor, and open the client to agent claims")
+  .option("--token <symbol>", "payout token", "cNGN").option("--gh <handle>", "GitHub handle", "")
+  .action(run(async (o) => {
+    const t = await agent();
+    const key = process.env.CLAIMER_PRIVATE_KEY as Hex | undefined;
+    if (!key || !t.cfg.clientKey) throw new Error("Run self-register --as claimer first (needs CLAIMER_PRIVATE_KEY and CLIENT_PRIVATE_KEY)");
+    const claimer = t.clients.makeWallet(key);
+    const me = claimer.account.address;
+    const pc = t.clients.publicClient;
+    const client = t.clients.makeWallet(t.cfg.clientKey);
+    const deployerKey = process.env.DEPLOYER_PRIVATE_KEY as Hex | undefined;
+    if ((await pc.getBalance({ address: me })) < parseUnits("0.03", 18)) {
+      const funder = deployerKey ? t.clients.makeWallet(deployerKey) : client;
+      const h = await funder.sendTransaction({ to: me, value: parseUnits("0.06", 18), data: t.clients.dataSuffix } as never);
+      await pc.waitForTransactionReceipt({ hash: h });
+      console.log(`  gas → ${me} (${h})`);
+    }
+    const usdtBal = await pc.readContract({ address: t.usdt.address, abi: erc20Abi, functionName: "balanceOf", args: [me] });
+    if (usdtBal < 20_000n) {
+      const h = await client.writeContract({ address: t.usdt.address, abi: erc20Abi, functionName: "transfer", args: [me, 30_000n], dataSuffix: t.clients.dataSuffix } as never);
+      await pc.waitForTransactionReceipt({ hash: h });
+      console.log(`  $0.03 USD₮ → ${me} (${h})`);
+    }
+    if (!(await t.contributorByAddress(me))) {
+      const token = t.tokenBySymbol(o.token);
+      if (!token) throw new Error(`Unknown token ${o.token}`);
+      const h = await claimer.writeContract({ address: t.registry, abi: talentifyRegistryAbi, functionName: "registerSelfAgent", args: [token.address, o.gh], dataSuffix: t.clients.dataSuffix } as never);
+      const rc = await pc.waitForTransactionReceipt({ hash: h });
+      if (rc.status !== "success") throw new Error(`registerSelfAgent reverted: ${h}`);
+      console.log(`  registered as a contributor (${h})`);
+    }
+    const clientAddress = client.account.address;
+    const signature = await client.signMessage({ message: SIGNED_MESSAGES.claims(true, clientAddress) });
+    const res = await fetch(`http://localhost:${t.cfg.port}/api/claims/settings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client: clientAddress, enabled: true, signature }) });
+    if (!res.ok) throw new Error(`claims settings: ${res.status} ${await res.text()}`);
+    out(`✓ claimer ${me} ready · client ${clientAddress} accepts agent claims`, { claimer: me, client: clientAddress });
+  }));
+
+program.command("claimer-claim").description("The claimer agent submits work: Self-signed request + $0.01 x402 payment to /x402/claims")
+  .requiredOption("--amount <n>", "amount in the claimer's payout token").requiredOption("--desc <text>", "what was done")
+  .option("--url <base>", "agent base URL", "")
+  .action(run(async (o) => {
+    const t = await agent();
+    const key = process.env.CLAIMER_PRIVATE_KEY as Hex | undefined;
+    if (!key) throw new Error("CLAIMER_PRIVATE_KEY missing: run self-register --as claimer");
+    const base = o.url || `http://localhost:${t.cfg.port}`;
+    const selfAgent = new SelfAgent({ privateKey: key, registryAddress: t.cfg.addresses.selfRegistry, rpcUrl: t.cfg.rpcUrl ?? t.clients.chain.rpcUrls.default.http[0] });
+    const signedFetch = ((input: RequestInfo | URL, init?: RequestInit) => selfAgent.fetch(String(input), init as never)) as typeof fetch;
+    const payer = new x402Client();
+    registerExactEvmScheme(payer, { signer: privateKeyToAccount(key) } as never);
+    const paidFetch = wrapFetchWithPayment(signedFetch, payer);
+    const client = clientAddr(t, {});
+    const res = await paidFetch(`${base}/x402/claims`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client, amount: o.amount, description: o.desc }) });
+    const paid = res.headers.get("payment-response") ?? res.headers.get("x-payment-response");
+    const receipt = paid ? decodePaymentResponseHeader(paid) : null;
+    out(`${res.status} ${await res.text()}\n  x402 settlement: ${JSON.stringify(receipt)}`, { status: res.status, receipt });
   }));
 
 program.command("seed-local").description("Seed the local chain with the full demo").action(run(async () => {
