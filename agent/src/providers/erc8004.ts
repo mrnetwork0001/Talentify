@@ -6,6 +6,7 @@ import type { TxRequest } from "./fx.ts";
 /** ERC-8004 Identity + Reputation registries (Celo mainnet 0x8004A169… / 0x8004BAa1…; same ABI locally). */
 export const erc8004Abi = parseAbi([
   "function register(string agentURI) returns (uint256 agentId)",
+  "function setAgentURI(uint256 agentId, string newURI)",
   "event Registered(uint256 indexed agentId, string agentURI, address indexed owner)",
   "function giveFeedback(uint256 agentId, int128 value, uint8 valueDecimals, string tag1, string tag2, string endpoint, string feedbackURI, bytes32 feedbackHash)",
   "function getClients(uint256 agentId) view returns (address[])",
@@ -48,6 +49,15 @@ export function registrationFile(cfg: Config, agentAddress: Address | undefined,
     registrations: agentId ? [{ agentId, agentRegistry: `eip155:${cfg.chainId}:${cfg.addresses.erc8004Identity}` }] : [],
     supportedTrust: ["reputation", "crypto-economic"],
   };
+}
+
+/** Points an existing ERC-8004 identity at a new registration file (owner only: the agent wallet). */
+export async function setAgentURI(clients: Clients, cfg: Config, agentId: bigint, agentURI: string): Promise<Hex> {
+  if (!clients.agent) throw new Error("AGENT_PRIVATE_KEY required.");
+  const hash = await clients.agent.writeContract({ address: cfg.addresses.erc8004Identity, abi: erc8004Abi, functionName: "setAgentURI", args: [agentId, agentURI], dataSuffix: clients.dataSuffix });
+  const r = await clients.publicClient.waitForTransactionReceipt({ hash });
+  if (r.status !== "success") throw new Error(`setAgentURI reverted: ${hash}`);
+  return hash;
 }
 
 export async function registerAgent(clients: Clients, cfg: Config, agentURI: string): Promise<{ agentId: bigint; txHash: Hex; registry: Address }> {

@@ -104,10 +104,13 @@ app.get("/api/contributors/by-address/:address", async (c) => {
   return found ? c.json(found) : c.json({ error: "Not a verified contributor" }, 404);
 });
 app.get("/api/self/:address", async (c) => c.json(await tf.selfStatus(address.parse(c.req.param("address")))));
-app.post("/api/self/simulate", async (c) => {
-  const { address: a } = await body(c, z.object({ address }));
-  return c.json(await tf.self.simulateRegistration(a));
-});
+// Local test chain only: never exposed on Celo mainnet.
+if (cfg.local) {
+  app.post("/api/self/simulate", async (c) => {
+    const { address: a } = await body(c, z.object({ address }));
+    return c.json(await tf.self.simulateRegistration(a));
+  });
+}
 
 // ───────────────────────────────────────────── contributions
 

@@ -48,6 +48,11 @@ export class SelfAgentId {
     return { address, agentKey, agentId: agentId.toString(), registered: true, verified, fresh, humanId: humanId.toString() };
   }
 
+  /** Proof freshness by agent number: works for every Self mode, including "linked" agents owned by a separate wallet. */
+  isFresh(agentId: bigint): Promise<boolean> {
+    return this.clients.publicClient.readContract({ address: this.registry, abi: selfRegistryAbi, functionName: "isProofFresh", args: [agentId] });
+  }
+
   /**
    * Verify a request signed by a Self agent (x-self-agent-* headers), using the SDK's own signing message.
    * Returns the agent's on-chain status; the caller decides whether to serve, pay or limit it.

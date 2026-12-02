@@ -32,6 +32,13 @@ program.command("register-agent").description("Register the agent's ERC-8004 ide
     out(`✓ ERC-8004 agent #${r.agentId} on ${r.registry}\n  tx ${r.txHash}\n  set ERC8004_AGENT_ID=${r.agentId}`, r);
   }));
 
+program.command("set-agent-uri").description("Point the ERC-8004 identity at the live registration file (after hosting)")
+  .option("--uri <agentURI>", "registration file URL (default: PUBLIC_URL/.well-known/agent-registration.json)").action(run(async (o) => {
+    const t = await agent();
+    const r = await t.setAgentURI(o.uri);
+    out(`✓ ERC-8004 agent #${r.agentId} now points at ${r.agentURI.slice(0, 80)}\n  tx ${r.txHash}`, r);
+  }));
+
 program.command("altana-setup").description("Client: create/reuse an Altana wallet and grant the agent a capped session (signs with CLIENT_PRIVATE_KEY)")
   .requiredOption("--cap <usdt>", "weekly spend cap in USD₮").option("--days <n>", "session expiry in days", "14")
   .action(run(async (o) => {

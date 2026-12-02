@@ -42,7 +42,7 @@ import { Store } from "./store.ts";
 import { LocalTextile, TextileFx, type FxProvider, type FxQuote, type TxRequest } from "./providers/fx.ts";
 import { AltanaWallet, LocalAgentWallet, type AgentWallet } from "./providers/wallet.ts";
 import { SelfAgentId, type SelfStatus } from "./providers/identity.ts";
-import { erc8004Abi, feedbackCall, registerAgent, registrationFile, reputationSummary } from "./providers/erc8004.ts";
+import { erc8004Abi, feedbackCall, registerAgent, registrationFile, reputationSummary, setAgentURI } from "./providers/erc8004.ts";
 import { githubSignal, parseBounty, type PullRequestEvent } from "./providers/github.ts";
 
 export class AgentError extends Error {
@@ -404,8 +404,10 @@ export class Talentify {
         const who = r.contributor;
         if (!who || who.status !== "active") throw new AgentError(`${short(r.id)}: contributor is not active`, 409);
         if (who.selfLinked) {
-          const s = await this.self.status(who.payoutAddress);
-          if (!s.fresh) throw new AgentError(`${who.githubHandle || who.selfAgentId}: Self proof has expired — they must refresh it in the Self app`, 409);
+          const fresh = BigInt(who.selfAgentNumericId || "0") > 0n
+            ? await this.self.isFresh(BigInt(who.selfAgentNumericId))
+            : (await this.self.status(who.payoutAddress)).fresh;
+          if (!fresh) throw new AgentError(`${who.githubHandle || who.selfAgentId}: Self proof has expired — they must refresh it in the Self app`, 409);
         }
       }
 
@@ -733,7 +735,24 @@ export class Talentify {
     return registrationFile(this.cfg, this.agentAddress, this.agentId()?.toString() ?? null);
   }
 
-  async registerAgent(agentURI = `${this.cfg.publicUrl}/.well-known/agent-registration.json`) {
+  /** Where the registration file lives: the public URL once hosted, else the file itself as a data: URI. */
+  agentURI(agentId: string | null = this.agentId()?.toString() ?? null) {
+    const hosted = !/^https?:\/\/(localhost|127\.0\.0\.1)/.test(this.cfg.publicUrl);
+    if (hosted || this.cfg.local) return `${this.cfg.publicUrl}/.well-known/agent-registration.json`;
+    const json = JSON.stringify(registrationFile(this.cfg, this.agentAddress, agentId));
+    return `data:application/json;base64,${Buffer.from(json).toString("base64")}`;
+  }
+
+  async setAgentURI(agentURI?: string) {
+    const id = this.agentId();
+    if (id === undefined || id === null) throw new AgentError("No ERC-8004 agent id yet: run register-agent first", 409);
+    const uri = agentURI ?? this.agentURI(id.toString());
+    const txHash = await setAgentURI(this.clients, this.cfg, id, uri);
+    this.store.update((d) => d.agentRegistration && (d.agentRegistration.agentURI = uri));
+    return { agentId: id, txHash, agentURI: uri };
+  }
+
+  async registerAgent(agentURI = this.agentURI(null)) {
     const r = await registerAgent(this.clients, this.cfg, agentURI);
     this.store.update((d) => (d.agentRegistration = { agentId: r.agentId.toString(), txHash: r.txHash, registry: r.registry, agentURI }));
     return r;
