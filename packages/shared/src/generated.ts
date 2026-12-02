@@ -690,6 +690,35 @@ export const talentifyRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "registerSelfOwner",
+    "inputs": [
+      {
+        "name": "agentId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "payoutToken",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "githubHandle",
+        "type": "string",
+        "internalType": "string"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "key",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "rejectContribution",
     "inputs": [
       {
@@ -1301,6 +1330,11 @@ export const talentifyRegistryAbi = [
   {
     "type": "error",
     "name": "NotSelfAgent",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NotSelfAgentOwner",
     "inputs": []
   },
   {
@@ -2280,6 +2314,25 @@ export const mockSelfAgentRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "hasHumanProof",
+    "inputs": [
+      {
+        "name": "agentId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "isProofFresh",
     "inputs": [
       {
@@ -2331,6 +2384,25 @@ export const mockSelfAgentRegistryAbi = [
   },
   {
     "type": "function",
+    "name": "ownerOf",
+    "inputs": [
+      {
+        "name": "agentId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "proofExpiresAt",
     "inputs": [
       {
@@ -2354,6 +2426,40 @@ export const mockSelfAgentRegistryAbi = [
     "inputs": [
       {
         "name": "agent",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "nullifier",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "proofExpiresAt",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "registerLinkedAgent",
+    "inputs": [
+      {
+        "name": "agent",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "owner",
         "type": "address",
         "internalType": "address"
       },
@@ -2751,5 +2857,24 @@ export const deployments: Record<number, Deployment> = {
     "wbrl": "0xDc64a140Aa3E981100a9becA4E685f962f0cF6C9",
     "wcop": "0x0165878A594ca255338adfa4d48449f69242Eb8F",
     "wmxn": "0x5FC8d32690cc91D4c39d9d3abcBD16989F875707"
+  },
+  "42220": {
+    "agent": "0xeD77A5A4857f6043bA57476e137BC9b51c0eA836",
+    "attributionTag": "celo_6b4e55205899",
+    "chainId": 42220,
+    "cngn": "0xF6829D7393dAe24509eb1E52eE8e572e2E271a4f",
+    "deployedAtBlock": 84343670,
+    "erc8004Identity": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+    "erc8004Reputation": "0x8004BAa17C55a88189AE136b182e5fdA19dE9b63",
+    "idrx": "0x18Bc5bcC660cf2B9cE3cd51a404aFe1a0cBD3C22",
+    "registry": "0x30ad98Ab8082C85595DAC17604566B81aa771Cd7",
+    "selfRegistry": "0xaC3DF9ABf80d0F5c020C06B04Cced27763355944",
+    "textileReactor": "0xa9AA0a64769cBed4d3B1Ceb4Df01CdE915C235b3",
+    "usdt": "0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e",
+    "walletFactory": "0x0000000000000000000000000000000000000000",
+    "wars": "0x0DC4F92879B7670e5f4e4e6e3c801D229129D90D",
+    "wbrl": "0xD76f5Faf6888e24D9F04Bf92a0c8B921FE4390e0",
+    "wcop": "0x8a1D45e102e886510e891d2Ec656a708991e2D76",
+    "wmxn": "0x337E7456B420bD3481e7FA61fA9850343d610d34"
   }
 };
