@@ -1,6 +1,7 @@
 import {
   BaseError,
   ContractFunctionRevertedError,
+  concatHex,
   encodeFunctionData,
   erc20Abi,
   formatUnits,
@@ -37,6 +38,7 @@ import {
   type Token,
 } from "@talentify/shared";
 import type { SerializedSession } from "@altananetwork/sdk";
+import { ERC_8021_MARKER } from "@celo/attribution-tags";
 import { ANVIL_KEYS, type Config } from "./config.ts";
 import { makeClients, type Clients, type Wallet } from "./chain.ts";
 import { Store, type PasskeyCredentialJson } from "./store.ts";
@@ -185,6 +187,14 @@ export class Talentify {
 
   async contributorByAddress(address: Address): Promise<ContributorDTO | undefined> {
     const key: Hex = await this.read("contributorKeyOf", [getAddress(address)]);
+    return key === zeroHash ? undefined : this.getContributor(key);
+  }
+
+  /** The contributor a verified human registered, whatever the Self mode (a "linked" agent is paid at its owner's wallet). */
+  async contributorByHuman(humanId: string | bigint): Promise<ContributorDTO | undefined> {
+    const id = BigInt(humanId);
+    if (id === 0n) return undefined;
+    const key: Hex = await this.read("contributorKeyOfHuman", [id]);
     return key === zeroHash ? undefined : this.getContributor(key);
   }
 
@@ -540,7 +550,7 @@ export class Talentify {
         if (current > 0n) calls.push(erc20Call(this.usdt.address, "approve", reactor, 0n)); // USD₮ requires reset-to-zero
         calls.push(erc20Call(this.usdt.address, "approve", reactor, amount));
       }
-      for (const g of groups.values()) calls.push(g.quote!.swap);
+      for (const g of groups.values()) calls.push(tagCall(g.quote!.swap, this.clients.dataSuffix)); // the swap itself carries our ERC-8021 tag
       for (const g of groups.values()) calls.push(erc20Call(g.token.address, "approve", this.registry, g.total));
       for (const r of rows) calls.push({ to: this.registry, data: encodeFunctionData({ abi: talentifyRegistryAbi, functionName: "settle", args: [r.id, usdtIn.get(r.id)!] }) });
       const agentId = this.agentId();
@@ -766,7 +776,7 @@ export class Talentify {
   async claim(agent: SelfStatus, body: { client: string; amount: string; description: string; ref?: string }) {
     const client = getAddress(body.client);
     if (!this.claimsEnabled(client)) throw new AgentError("This client is not accepting agent claims", 403);
-    const contributor = await this.contributorByAddress(agent.address);
+    const contributor = (await this.contributorByHuman(agent.humanId)) ?? (await this.contributorByAddress(agent.address));
     if (!contributor || !contributor.selfLinked) throw new AgentError("Register as a Talentify contributor with this Self agent first", 403);
     const day = Date.now() - 86_400_000;
     const log = (this.store.data.claimLog[agent.humanId] ?? []).filter((t) => t > day);
@@ -935,6 +945,12 @@ export class Talentify {
 
 function erc20Call(token: Address, fn: "approve", spender: Address, amount: bigint): TxRequest {
   return { to: token, data: encodeFunctionData({ abi: erc20Abi, functionName: fn, args: [spender, amount] }) };
+}
+
+/** Append the ERC-8021 attribution suffix to a call's data, once. ABI decoding ignores trailing calldata. */
+function tagCall(call: TxRequest, suffix: Hex): TxRequest {
+  if (call.data.toLowerCase().endsWith(ERC_8021_MARKER.slice(2))) return call;
+  return { ...call, data: concatHex([call.data, suffix]) };
 }
 
 function toQuoteDTO(q: FxQuote): QuoteDTO {
