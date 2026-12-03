@@ -1224,12 +1224,12 @@ function NewContribution({ client, cfg }: { client: Address; cfg: AgentConfig })
     } catch (e) {
       return toast.push({ kind: "error", title: "Could not save description", detail: (e as Error).message });
     }
-    const created = await run("Record contribution", [{ address: cfg.registry, abi: talentifyRegistryAbi, functionName: "createContribution", args: [client, sel.key, units, hash, zeroHash] }], { success: approveNow ? "Recorded — approving" : "Recorded as pending" });
+    const created = await run("Record contribution", [{ address: cfg.registry, abi: talentifyRegistryAbi, functionName: "createContribution", args: [client, sel.key, units, hash, zeroHash] }], { success: approveNow ? "Recorded - approving" : "Recorded as pending" });
     if (!created) return;
     if (approveNow) {
       const { api } = await import("@/lib/api");
       const id = (await api<ContributionDTO[]>(`/api/contributions?client=${client}&status=pending`)).find((r) => r.descriptionHash === hash)?.id;
-      if (id) await run("Approve contribution", [{ address: cfg.registry, abi: talentifyRegistryAbi, functionName: "approveContribution", args: [id] }], { success: cfg.autopay ? "Approved — the agent is settling it" : "Approved" });
+      if (id) await run("Approve contribution", [{ address: cfg.registry, abi: talentifyRegistryAbi, functionName: "approveContribution", args: [id] }], { success: cfg.autopay ? "Approved - the agent is settling it" : "Approved" });
     }
     setAmount("");
     setDesc("");
@@ -1240,7 +1240,7 @@ function NewContribution({ client, cfg }: { client: Address; cfg: AgentConfig })
       <CardHeader kicker="New entry" title="Record a contribution" />
       <div className="space-y-4 p-5">
         {active.length === 0 ? (
-          <Empty title="No verified contributors yet" body={<>Share <Link className="underline" href="/contributor">/contributor</Link> — they verify with Self and appear here.</>} />
+          <Empty title="No verified contributors yet" body={<>Share <Link className="underline" href="/contributor">/contributor</Link> - they verify with Self and appear here.</>} />
         ) : (
           <>
             <Select label="Verified contributor" value={sel?.key} onChange={(e) => setWho(e.target.value)}>
@@ -1624,7 +1624,7 @@ function ContributionsTable({ rows, loading, cfg, client }: { rows: Contribution
         </ul>
       )}
       <div className="border-t border-ink/15 bg-paper/50 px-5 py-3 text-xs text-muted">
-        {cfg.autopay ? "Autopilot on — approved work is batched per client and settled within seconds." : "Autopilot off — use Pay now."} Converted on {cfg.providers.fx}, paid from your {cfg.providers.wallet}.
+        {cfg.autopay ? "Autopilot on - approved work is batched per client and settled within seconds." : "Autopilot off - use Pay now."} Converted on {cfg.providers.fx}, paid from your {cfg.providers.wallet}.
       </div>
     </Card>
   );

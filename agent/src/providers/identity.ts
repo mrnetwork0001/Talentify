@@ -22,7 +22,7 @@ export interface SelfStatus {
 }
 
 /**
- * Self Agent ID, checked straight against the registry contract — the same check TalentifyRegistry makes
+ * Self Agent ID, checked straight against the registry contract - the same check TalentifyRegistry makes
  * on-chain when a contributor self-registers and again at every payout.
  */
 export class SelfAgentId {
@@ -72,7 +72,7 @@ export class SelfAgentId {
 
   /** Local only: stand in for the Self app, registering an agent with a human nullifier and a 90-day proof. */
   async simulateRegistration(agentAddress: Address, humanSeed?: string) {
-    if (!this.local) throw new Error("Simulated Self registration is local-only — use the Self app on mainnet");
+    if (!this.local) throw new Error("Simulated Self registration is local-only - use the Self app on mainnet");
     const agent = this.clients.agent;
     if (!agent) throw new Error("Agent key not configured");
     const nullifier = BigInt(keccak256(toHex(`human:${humanSeed ?? agentAddress.toLowerCase()}`)));

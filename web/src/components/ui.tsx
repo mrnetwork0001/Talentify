@@ -115,7 +115,7 @@ export function StatusBadge({ status, settling }: { status: ContributionStatus; 
 
 export function Addr({ value, kind = "address", n = 4, className }: { value?: string; kind?: "address" | "tx"; n?: number; className?: string }) {
   const [copied, setCopied] = useState(false);
-  if (!value) return <span className="text-muted">—</span>;
+  if (!value) return <span className="text-muted">-</span>;
   const href = kind === "tx" ? explorerTx(CHAIN_ID, value) : explorerAddress(CHAIN_ID, value);
   return (
     <span className={cx("inline-flex items-center gap-1.5 num text-[12.5px]", className)}>
@@ -181,7 +181,7 @@ export function Meter({ value, max }: { value: bigint; max: bigint }) {
 }
 
 export function timeAgo(unix: number) {
-  if (!unix) return "—";
+  if (!unix) return "-";
   const s = Math.floor(Date.now() / 1000) - unix;
   if (s < 60) return `${Math.max(0, s)}s ago`;
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;

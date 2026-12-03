@@ -59,7 +59,7 @@ export class LocalAgentWallet implements AgentWallet {
       provider: this.name, client, wallet, operator, active: false, capUsdt: "0", remainingUsdt: "0", period: "week",
       resetsAt: 0, expiresAt: 0, allowlist: [], balanceUsdt: "0", reasons: [],
     };
-    if (!wallet) return { ...base, reasons: ["No agent wallet yet — create one and grant the agent a session"] };
+    if (!wallet) return { ...base, reasons: ["No agent wallet yet - create one and grant the agent a session"] };
     const [s, st, allow, bal] = await Promise.all([
       pc.readContract({ address: wallet, abi: mockAgentWalletAbi, functionName: "session" }),
       pc.readContract({ address: wallet, abi: mockAgentWalletAbi, functionName: "sessionStatus" }),
@@ -273,7 +273,7 @@ export class AltanaWallet implements AgentWallet {
     const wallet = getAddress(args.session.walletAddress);
     const current = this.store.data.altanaEpochs[wallet.toLowerCase()];
     if (current !== undefined && args.epoch < current) {
-      throw new SessionRejected(`Key epoch ${args.epoch} is older than this wallet's current one (${current}) — grant the session again`);
+      throw new SessionRejected(`Key epoch ${args.epoch} is older than this wallet's current one (${current}) - grant the session again`);
     }
     const signer = signerFromPrivateKey(deriveSessionKey(this.master(), client, wallet, args.epoch));
     let session: Session;
@@ -289,12 +289,12 @@ export class AltanaWallet implements AgentWallet {
     if (session.expiry <= now) throw new SessionRejected("This session has already expired");
     const keyHash = keyHashForSessionOrKey(session);
     if (!(await accountHasKey(this.clients.publicClient, wallet, keyHash))) {
-      throw new SessionRejected(`The agent's session key is not on wallet ${wallet} yet — grant the session first`);
+      throw new SessionRejected(`The agent's session key is not on wallet ${wallet} yet - grant the session first`);
     }
     // The account keeps an expired key until it is revoked, so holding the key is not enough: read its terms.
     const onChain = await getKey(this.clients.publicClient, wallet, keyHash);
     if (onChain.keyType !== 2 || onChain.isSuperAdmin) throw new SessionRejected(`The agent's key on wallet ${wallet} is not a plain session key`);
-    if (onChain.expiry !== 0 && onChain.expiry <= now) throw new SessionRejected(`The agent's key on wallet ${wallet} has expired — grant a new session`);
+    if (onChain.expiry !== 0 && onChain.expiry <= now) throw new SessionRejected(`The agent's key on wallet ${wallet} has expired - grant a new session`);
     if (onChain.expiry !== 0 && onChain.expiry < session.expiry) session = { ...session, expiry: onChain.expiry };
     // A cap change may not resend the passkey: keep the one already saved for this wallet.
     const passkey: PasskeyCredentialJson | undefined = args.passkey ? cleanPasskey(args.passkey) : this.savedPasskey(client, wallet);
@@ -322,7 +322,7 @@ export class AltanaWallet implements AgentWallet {
     const session = this.session(client);
     if (!rec || !session) throw new SessionRejected("No Altana session stored for this client");
     if (await accountHasKey(this.clients.publicClient, rec.wallet, keyHashForSessionOrKey(session))) {
-      throw new SessionRejected(`The agent's session key is still on your wallet ${getAddress(rec.wallet)} — revoke it there first`);
+      throw new SessionRejected(`The agent's session key is still on your wallet ${getAddress(rec.wallet)} - revoke it there first`);
     }
     const w = rec.wallet.toLowerCase();
     const nextEpoch = Math.max(rec.keyEpoch ?? 0, this.store.data.altanaEpochs[w] ?? 0) + 1;

@@ -239,7 +239,7 @@ app.post("/api/github/prove", async (c) => {
   const b = await body(c, z.object({ address, gistUrl: z.string().min(1).max(300) }));
   return c.json(await tf.proveGithub(b.address, b.gistUrl));
 });
-/** { handle, verified, gistUrl?, verifiedAt? } — verifiedAt in ms; handle "" when the wallet registered none. */
+/** { handle, verified, gistUrl?, verifiedAt? } - verifiedAt in ms; handle "" when the wallet registered none. */
 app.get("/api/github/proof/:address", async (c) => c.json(await tf.githubProof(address.parse(c.req.param("address")))));
 /** The agent's last account check for a handle. Cached only: a lookup spends GitHub's quota (or the client's x402 budget). */
 app.get("/api/signals/:handle", (c) => {
@@ -271,7 +271,7 @@ app.post("/api/claims/settings", async (c) => {
   return c.json(await tf.setClaims(b.client, b.enabled, b.signature as Hex));
 });
 
-/** Self decides who is served: verified, fresh proof — checked before the agent is asked to pay. */
+/** Self decides who is served: verified, fresh proof - checked before the agent is asked to pay. */
 const requireSelfAgent: MiddlewareHandler<{ Variables: { selfAgent: SelfStatus } }> = async (c, next) => {
   const raw = await c.req.text();
   const v = await tf.self.verifyRequest({
@@ -303,7 +303,7 @@ if (cfg.x402.enabled && tf.agentAddress) {
       {
         "POST /x402/claims": {
           accepts: [{ scheme: "exact", network: `eip155:${cfg.chainId}`, payTo: tf.agentAddress, price: { amount: cfg.x402.claimPrice, asset: tf.usdt.address, extra: { name: "Tether USD", version: "1" } } }],
-          description: "Submit a work claim to a Talentify client — Self Agent ID–verified agents only",
+          description: "Submit a work claim to a Talentify client - Self Agent ID–verified agents only",
           mimeType: "application/json",
         },
       } as never,

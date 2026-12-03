@@ -64,7 +64,7 @@ export function ReceiptView({ id }: { id: string }) {
           </Section>
 
           <Section title="Conversion">
-            {d.quote && <Line k={`Firm quote · ${d.quote.provider}`} v={<span className="num">{d.quote.rfqId ?? "—"}</span>} />}
+            {d.quote && <Line k={`Firm quote · ${d.quote.provider}`} v={<span className="num">{d.quote.rfqId ?? "-"}</span>} />}
             {d.quote && <Line k="Quote, all payouts in this currency" v={<span className="num">{fmtAmount(d.quote.buyAmount, d.token)} for {fmtUsdt(d.quote.takerPays)}</span>} />}
             {d.quote && <Line k="Textile fee" v={<span className="num">{fmtUsdt(d.quote.feeUsdt)}</span>} />}
             <Line k="Effective rate, fees in" v={<span className="num">{token?.prefix}{d.effectiveRate.toFixed(2)} / $1</span>} />

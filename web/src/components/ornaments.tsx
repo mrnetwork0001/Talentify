@@ -148,7 +148,7 @@ const CURRENCY_WORDS: Record<string, string> = {
   USD: "US dollars",
 };
 
-/** 31000, "NGN" → "Thirty-one thousand Naira only" — the amount-in-words line on a cheque. */
+/** 31000, "NGN" → "Thirty-one thousand Naira only" - the amount-in-words line on a cheque. */
 export function amountInWords(amount: number, currency = "NGN"): string {
   const n = Math.floor(amount);
   const unit = CURRENCY_WORDS[currency] ?? currency;

@@ -26,7 +26,7 @@ export interface FxQuote {
   swap: TxRequest;
 }
 
-/** Indicative price, no taker needed — for UI estimates and USD-denominated bounties. */
+/** Indicative price, no taker needed - for UI estimates and USD-denominated bounties. */
 export interface FxPreview {
   buyAmount: bigint;
   takerPays: bigint;

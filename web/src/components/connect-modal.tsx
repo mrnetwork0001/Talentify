@@ -149,7 +149,7 @@ export function ConnectModal({ onClose }: { onClose: () => void }) {
               const name = generic ? "Browser wallet" : c.name;
               const available = generic ? hasInjected : true;
               const sub = !available
-                ? "No wallet extension found — install MetaMask or open in MiniPay"
+                ? "No wallet extension found - install MetaMask or open in MiniPay"
                 : generic
                   ? "MetaMask, MiniPay or any injected wallet"
                   : "Detected in this browser";

@@ -43,17 +43,17 @@ export function OnTheRecord() {
     {
       label: "Payout registry",
       title: "TalentifyRegistry",
-      line: c ? shortAddr(c.registry) : "—",
+      line: c ? shortAddr(c.registry) : "-",
       links: [["Celoscan", c && celoscanAddress(c.registry)]],
     },
     {
       label: "The agent",
       title: (
         <>
-          <span className="whitespace-nowrap">ERC-8004 #{id ?? "—"}</span> · <span className="whitespace-nowrap">Self Agent ID #{RECORD.selfAgentId}</span>
+          <span className="whitespace-nowrap">ERC-8004 #{id ?? "-"}</span> · <span className="whitespace-nowrap">Self Agent ID #{RECORD.selfAgentId}</span>
         </>
       ),
-      line: `A real person stands behind it · ${c?.agent ? shortAddr(c.agent) : "—"}`,
+      line: `A real person stands behind it · ${c?.agent ? shortAddr(c.agent) : "-"}`,
       links: [
         ["8004scan", c && id ? agentScanUrl(c.erc8004.scanUrl, id) : undefined],
         ["Self ID", c && selfIdUrl(c.addresses.selfRegistry)],
@@ -61,7 +61,7 @@ export function OnTheRecord() {
     },
     {
       label: "A client's passkey wallet",
-      title: !s ? "—" : sessionOn ? `${fmtUsdtPlain(s.capUsdt)} a ${s.period}` : "No active session",
+      title: !s ? "-" : sessionOn ? `${fmtUsdtPlain(s.capUsdt)} a ${s.period}` : "No active session",
       line: !s
         ? sq.isError ? "Agent offline" : "Reading the agent session"
         : sessionOn
@@ -84,7 +84,7 @@ export function OnTheRecord() {
           <div className="label">On the record</div>
           <h2 className="display mt-2 text-[28px]">Live on Celo mainnet.</h2>
           <p className="mt-2 text-xs text-muted">
-            Every Talentify transaction is tagged <span className="num text-ink">{c?.attributionCode ?? "—"}</span>.
+            Every Talentify transaction is tagged <span className="num text-ink">{c?.attributionCode ?? "-"}</span>.
           </p>
         </div>
         <div className="rule-double grid grid-cols-2 gap-x-4 gap-y-6 pt-5 lg:grid-cols-4 lg:gap-x-0 lg:divide-x lg:divide-ink/15">
@@ -132,11 +132,11 @@ export function RateBoard() {
             <h2 className="display mt-3 text-[46px] sm:text-[60px]">Six currencies. <em className="text-sun">One rail.</em></h2>
             <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-paper/65">
               Every contributor chooses how they're paid. The agent asks Textile's makers for an exact-output price in that
-              stablecoin, and USD₮ becomes exactly what's owed — no bank, no card, no spread you can't see.
+              stablecoin, and USD₮ becomes exactly what's owed - no bank, no card, no spread you can't see.
             </p>
           </Reveal>
           <div className="label flex items-center gap-2 !text-paper/55">
-            <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-sun" /> {rows[0]?.provider ?? "textile"} · updated {updated || "—"}
+            <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-sun" /> {rows[0]?.provider ?? "textile"} · updated {updated || "-"}
           </div>
         </div>
 
@@ -154,8 +154,8 @@ export function RateBoard() {
               style={{ transitionDelay: `${i * 90}ms` }}
             >
               <div>
-                <div className="display text-[26px] leading-none">{r?.country ?? "—"}</div>
-                <div className="label mt-1 !text-paper/45">USD₮ → {r?.currency ?? "—"}</div>
+                <div className="display text-[26px] leading-none">{r?.country ?? "-"}</div>
+                <div className="label mt-1 !text-paper/45">USD₮ → {r?.currency ?? "-"}</div>
               </div>
               <div className="num pt-1 text-right text-[15px] text-sun md:pt-0 md:text-left">{r?.symbol ?? ""}</div>
               {/* phones have no header row, so each figure carries its own caption */}
@@ -167,7 +167,7 @@ export function RateBoard() {
               </div>
               <div className="num flex flex-col justify-between text-right text-[15px] text-paper/75 md:block">
                 <div className="label mb-1 !text-paper/45 md:hidden">A $25 bounty pays</div>
-                {r?.perUsd != null ? `${r.prefix}${fmtRate(r.perUsd * 25)}` : "—"}
+                {r?.perUsd != null ? `${r.prefix}${fmtRate(r.perUsd * 25)}` : "-"}
               </div>
             </div>
           ))}
@@ -324,7 +324,7 @@ function MergeScene({ gh, example }: { gh?: ContributionDTO; example?: string })
   const src = gh?.source?.kind === "github" ? gh.source : undefined;
   const payee = gh?.contributor?.githubHandle ?? src?.author ?? "qa-tester";
   const usd = gh && src ? fmtUsdt(gh.usdtIn) : "$25";
-  const amount = gh && src ? fmtAmount(gh.amount, gh.token) : (example ?? "—");
+  const amount = gh && src ? fmtAmount(gh.amount, gh.token) : (example ?? "-");
   return (
     <div>
       <div className="border border-ink/20 bg-paper/70 p-4">
@@ -358,7 +358,7 @@ function MergeScene({ gh, example }: { gh?: ContributionDTO; example?: string })
 }
 
 function PayrollScene() {
-  const lines = ["@docs-writer,20000,Docs sprint — week 48", "@translator,$12,Spanish release notes", "@qa-tester,$15,Bahasa QA pass"];
+  const lines = ["@docs-writer,20000,Docs sprint - week 48", "@translator,$12,Spanish release notes", "@qa-tester,$15,Bahasa QA pass"];
   return (
     <div>
       <div className="ledger-lines num border border-ink/20 bg-white/60 px-3 py-2 text-[10.5px] leading-8 sm:px-4 sm:text-[13px]">
@@ -493,7 +493,7 @@ export function OneTransaction() {
         </div>
         <div className="label max-w-sm md:text-right">
           From the client's passkey Altana wallet, signed with a session key the agent derived for that wallet alone. The batch and the
-          Textile swap call are both tagged <span className="normal-case !text-ink">{cfg.data?.attributionCode ?? "—"}</span>
+          Textile swap call are both tagged <span className="normal-case !text-ink">{cfg.data?.attributionCode ?? "-"}</span>
         </div>
       </Reveal>
 
@@ -517,7 +517,7 @@ export function OneTransaction() {
         </ol>
         <div className={cx("mt-8 flex items-center gap-4 border-t border-ink/15 pt-5 transition-opacity duration-500", step >= CALLS.length ? "opacity-100" : "opacity-30")}>
           <Stamp tone="green" rotate={-5} className="text-[13px]">Settled</Stamp>
-          <span className="text-[14px] text-ink-2">If any call fails — a stale Self proof, a spent cap, an expired quote — the whole batch reverts and no money moves.</span>
+          <span className="text-[14px] text-ink-2">If any call fails - a stale Self proof, a spent cap, an expired quote - the whole batch reverts and no money moves.</span>
         </div>
       </div>
     </section>
@@ -574,16 +574,16 @@ export function BuiltOn() {
             <div className="relative">
               <div className="label !text-sun">Agent identity</div>
               <div className="mt-3 flex items-baseline gap-3">
-                <span className="display text-[64px] leading-none">{id ? <>#{id}</> : "—"}</span>
+                <span className="display text-[64px] leading-none">{id ? <>#{id}</> : "-"}</span>
                 <span className="label !text-paper/60">ERC-8004</span>
               </div>
-              <div className="mt-1 text-sm text-paper/70">Agent wallet <span className="num">{cfg.data?.agent ? shortAddr(cfg.data.agent) : "—"}</span> on Celo mainnet</div>
+              <div className="mt-1 text-sm text-paper/70">Agent wallet <span className="num">{cfg.data?.agent ? shortAddr(cfg.data.agent) : "-"}</span> on Celo mainnet</div>
               <div className="display mt-5 text-[30px] leading-none">Self Agent ID #{RECORD.selfAgentId}</div>
               <div className="mt-1.5 text-sm text-paper/70">Owned by the agent wallet: a real person stands behind this agent.</div>
               <dl className="mt-6 space-y-2 text-[13px]">
-                <div className="leaders"><dt className="text-paper/60">Reputation entries</dt><dd className="num">{!stats.data ? "—" : stats.data.reputation.feedbackCount || "Nil"}</dd></div>
-                <div className="leaders"><dt className="text-paper/60">Self-verified contributors</dt><dd className="num">{stats.data ? `${stats.data.selfLinkedContributors}/${stats.data.contributors}` : "—"}</dd></div>
-                <div className="leaders"><dt className="text-paper/60">Attribution tag</dt><dd className="num">{cfg.data?.attributionCode ?? "—"}</dd></div>
+                <div className="leaders"><dt className="text-paper/60">Reputation entries</dt><dd className="num">{!stats.data ? "-" : stats.data.reputation.feedbackCount || "Nil"}</dd></div>
+                <div className="leaders"><dt className="text-paper/60">Self-verified contributors</dt><dd className="num">{stats.data ? `${stats.data.selfLinkedContributors}/${stats.data.contributors}` : "-"}</dd></div>
+                <div className="leaders"><dt className="text-paper/60">Attribution tag</dt><dd className="num">{cfg.data?.attributionCode ?? "-"}</dd></div>
               </dl>
               <div className="mt-6 flex flex-wrap gap-x-4 gap-y-2 text-sm">
                 <a href={`${AGENT_URL}/.well-known/agent-registration.json`} target="_blank" rel="noreferrer" className={sunLink}>Registration file</a>

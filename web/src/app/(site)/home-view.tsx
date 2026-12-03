@@ -31,7 +31,7 @@ const CONDITIONS = [
   },
   {
     n: "iv",
-    title: "The exact amount arrives — or nothing moves",
+    title: "The exact amount arrives - or nothing moves",
     body: "Firm quote, USD₮ swapped to exactly the local stablecoin owed, delivered to the contributor. One transaction, all or none.",
     via: "Textile FX",
   },
@@ -58,8 +58,8 @@ export function HomeView() {
             </h1>
             <Reveal delay={550}>
               <p className="mt-7 max-w-[30rem] text-[18px] leading-[1.55] text-ink-2">
-                You approve the work. Talentify pays the person — <span className="font-semibold text-ink">exactly</span> what's owed,
-                in naira, pesos, reais or rupiah — from a wallet only your passkey controls.
+                You approve the work. Talentify pays the person - <span className="font-semibold text-ink">exactly</span> what's owed,
+                in naira, pesos, reais or rupiah - from a wallet only your passkey controls.
               </p>
             </Reveal>
             <Reveal delay={700}>
@@ -174,7 +174,7 @@ function Statement({ s }: { s?: ReturnType<typeof useStats>["data"] }) {
   // nothing settled yet: zero lines read "Nil", the ledger convention, instead of counting up to 0
   const empty = !!s && s.paidCount === 0;
   const figure = (v: number, f: (n: number) => string, duration: number) =>
-    !s ? "—" : empty && v === 0 ? <span className="text-muted">Nil</span> : <CountUp value={v} active={live} format={f} duration={duration} />;
+    !s ? "-" : empty && v === 0 ? <span className="text-muted">Nil</span> : <CountUp value={v} active={live} format={f} duration={duration} />;
 
   return (
     <section id="statement" className="scroll-mt-28 border-y border-ink bg-surface">
@@ -282,7 +282,7 @@ function Conditions() {
         <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-ink/15 pt-5 lg:border-t">
           <div className={cx("flex items-center gap-4 transition-opacity duration-500", step === 4 ? "opacity-100" : "opacity-0")}>
             {step === 4 && <Stamp tone="red" rotate={-6} className="thunk text-[15px] !text-rose">Paid</Stamp>}
-            <span className="display text-[22px] italic">All four cleared — the payout is released.</span>
+            <span className="display text-[22px] italic">All four cleared - the payout is released.</span>
           </div>
           <Button variant="ghost" size="sm" className="-ml-3 sm:ml-0" onClick={() => setRun((r) => r + 1)} disabled={step < 4}>
             Run it again

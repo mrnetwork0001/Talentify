@@ -4,7 +4,7 @@ import type { ContributionDTO, QuoteDTO } from "@talentify/shared";
 
 type Hex = `0x${string}`;
 
-/** Off-chain sidecar data. Nothing here is needed to verify a payout — it only enriches receipts and automation. */
+/** Off-chain sidecar data. Nothing here is needed to verify a payout - it only enriches receipts and automation. */
 export interface StoreData {
   /** descriptionHash -> plaintext the client chose to publish */
   descriptions: Record<string, string>;

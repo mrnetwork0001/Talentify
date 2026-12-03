@@ -45,7 +45,7 @@ function Gate() {
         <div className="label">For contributors</div>
         <h1 className="display mt-3 text-[56px] sm:text-[72px]">Get paid in your currency. <em className="text-note">No bank form.</em></h1>
         <p className="mt-5 max-w-md text-[16px] leading-relaxed text-ink-2">
-          Prove you're a real person once with a Self Agent ID, pick how you're paid — cNGN, IDRX, wARS, wBRL, wMXN or wCOP — and
+          Prove you're a real person once with a Self Agent ID, pick how you're paid - cNGN, IDRX, wARS, wBRL, wMXN or wCOP - and
           receive the exact amount whenever a client approves your work or merges your PR.
         </p>
         <div className="mt-8"><ConnectButton size="lg" /></div>
@@ -111,8 +111,8 @@ function Verify({ address, cfg }: { address: Address; cfg: AgentConfig }) {
   }
 
   const steps = [
-    ["Get a Self Agent ID", linked.ready ? `Agent #${linked.agentId} · owned by this wallet · proof fresh` : s?.registered ? (s.fresh ? `Agent #${s.agentId} · proof fresh` : `Agent #${s.agentId} · proof expired — refresh it in Self`) : "Scan a QR code with the Self app — a zero-knowledge passport check. Nothing personal is shared, and your wallet stays yours."],
-    ["Choose how you're paid", "cNGN, IDRX, wARS, wBRL, wMXN or wCOP — change it any time."],
+    ["Get a Self Agent ID", linked.ready ? `Agent #${linked.agentId} · owned by this wallet · proof fresh` : s?.registered ? (s.fresh ? `Agent #${s.agentId} · proof fresh` : `Agent #${s.agentId} · proof expired - refresh it in Self`) : "Scan a QR code with the Self app - a zero-knowledge passport check. Nothing personal is shared, and your wallet stays yours."],
+    ["Choose how you're paid", "cNGN, IDRX, wARS, wBRL, wMXN or wCOP - change it any time."],
     ["Get approved, get paid", "Approved work arrives as the exact amount, atomically. A merged bounty PR pays automatically once you prove your GitHub from your passbook; until then the client approves it."],
   ];
 
@@ -122,7 +122,7 @@ function Verify({ address, cfg }: { address: Address; cfg: AgentConfig }) {
         <div className="label">Contributor onboarding</div>
         <h1 className="display mt-3 text-[56px] sm:text-[68px]">Prove you're you. <em className="text-note">Once.</em></h1>
         <p className="mt-4 max-w-md text-[15px] leading-relaxed text-ink-2">
-          Talentify reads your Self Agent ID straight from Self's registry on Celo. One person, one contributor — and your proof is
+          Talentify reads your Self Agent ID straight from Self's registry on Celo. One person, one contributor - and your proof is
           re-checked at every payout.
         </p>
         <ol className="mt-10 border-t-2 border-ink">
@@ -189,10 +189,10 @@ function Verify({ address, cfg }: { address: Address; cfg: AgentConfig }) {
                 <Stamp tone="green" rotate={-3} className="text-[9px]">Verified</Stamp>
               </div>
               <Select label="Get paid in" value={token} onChange={(e) => setToken(e.target.value)}>
-                {cfg.tokens.map((t) => <option key={t.address} value={t.address}>{t.symbol} — {t.country}</option>)}
+                {cfg.tokens.map((t) => <option key={t.address} value={t.address}>{t.symbol} - {t.country}</option>)}
               </Select>
               <Input
-                label="GitHub handle — needed for pay-on-merge bounties"
+                label="GitHub handle - needed for pay-on-merge bounties"
                 value={gh}
                 onChange={(e) => setGh(e.target.value)}
                 placeholder="your-handle"
@@ -250,7 +250,7 @@ function Profile({ me, cfg }: { me: ContributorDTO; cfg: AgentConfig }) {
             </div>
             <div className="border border-sun/50 bg-ink/25 px-5 py-3 text-right">
               <div className="label !text-sun/80">{token?.symbol} balance</div>
-              <div className="display mt-1 text-[44px] leading-none text-sun">{bal.data !== undefined ? fmtAmount(bal.data as bigint, me.payoutToken) : "—"}</div>
+              <div className="display mt-1 text-[44px] leading-none text-sun">{bal.data !== undefined ? fmtAmount(bal.data as bigint, me.payoutToken) : "-"}</div>
               <Addr value={me.payoutAddress} n={6} className="mt-1 text-paper/65" />
             </div>
           </div>
@@ -307,7 +307,7 @@ function Profile({ me, cfg }: { me: ContributorDTO; cfg: AgentConfig }) {
             <CardHeader kicker="Settings" title="How you're paid" />
             <div className="space-y-4 p-5">
               <Select label="Currency for new work" value={pick} onChange={(e) => setPick(e.target.value)}>
-                {cfg.tokens.map((t) => <option key={t.address} value={t.address}>{t.symbol} — {t.country}</option>)}
+                {cfg.tokens.map((t) => <option key={t.address} value={t.address}>{t.symbol} - {t.country}</option>)}
               </Select>
               <Button
                 className="w-full"

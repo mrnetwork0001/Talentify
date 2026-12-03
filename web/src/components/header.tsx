@@ -225,18 +225,18 @@ export function Footer() {
           ) : (
             <>
               <FootRow k="Network">{chain.name}</FootRow>
-              <FootRow k="Registry">{c ? <a href={celoscanAddress(c.registry)} {...ext}>{shortAddr(c.registry)}</a> : "—"}</FootRow>
-              <FootRow k="Agent">{c?.agent ? <a href={celoscanAddress(c.agent)} {...ext}>{shortAddr(c.agent)}</a> : "—"}</FootRow>
+              <FootRow k="Registry">{c ? <a href={celoscanAddress(c.registry)} {...ext}>{shortAddr(c.registry)}</a> : "-"}</FootRow>
+              <FootRow k="Agent">{c?.agent ? <a href={celoscanAddress(c.agent)} {...ext}>{shortAddr(c.agent)}</a> : "-"}</FootRow>
               <FootRow k="Identity">
                 {c ? (
                   <>
-                    {id ? <a href={agentScanUrl(c.erc8004.scanUrl, id)} {...ext}>ERC-8004 #{id}</a> : "ERC-8004 —"}
+                    {id ? <a href={agentScanUrl(c.erc8004.scanUrl, id)} {...ext}>ERC-8004 #{id}</a> : "ERC-8004 -"}
                     {" · "}
                     <a href={selfIdUrl(c.addresses.selfRegistry)} {...ext}>Self #{RECORD.selfAgentId}</a>
                   </>
-                ) : "—"}
+                ) : "-"}
               </FootRow>
-              <FootRow k="Tag">{c?.attributionCode ?? "—"}</FootRow>
+              <FootRow k="Tag">{c?.attributionCode ?? "-"}</FootRow>
             </>
           )}
         </div>

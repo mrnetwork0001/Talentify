@@ -401,7 +401,7 @@ export class Talentify {
 
   // ───────────────────────────────────────────────────────── quotes & sessions
 
-  /** Indicative Textile price for paying `amount` of `token` — for previews and USD-denominated bounties. */
+  /** Indicative Textile price for paying `amount` of `token` - for previews and USD-denominated bounties. */
   async quote(token: Token, amount: bigint): Promise<QuoteDTO> {
     const p = await this.fx.preview({ buyToken: token, buyAmount: amount });
     return {
@@ -515,7 +515,7 @@ export class Talentify {
 
       // conditions i & ii: verified human, approved work
       for (const r of rows) {
-        if (r.status === "paid") throw new AgentError(`${short(r.id)} is already paid — double payouts are impossible`, 409);
+        if (r.status === "paid") throw new AgentError(`${short(r.id)} is already paid - double payouts are impossible`, 409);
         if (r.status !== "approved") throw new AgentError(`${short(r.id)} is ${r.status}; only approved work is paid`, 409);
         const who = r.contributor;
         if (!who || who.status !== "active") throw new AgentError(`${short(r.id)}: contributor is not active`, 409);
@@ -523,7 +523,7 @@ export class Talentify {
           const fresh = BigInt(who.selfAgentNumericId || "0") > 0n
             ? await this.self.isFresh(BigInt(who.selfAgentNumericId))
             : (await this.self.status(who.payoutAddress)).fresh;
-          if (!fresh) throw new AgentError(`${who.githubHandle || who.selfAgentId}: Self proof has expired — they must refresh it in the Self app`, 409);
+          if (!fresh) throw new AgentError(`${who.githubHandle || who.selfAgentId}: Self proof has expired - they must refresh it in the Self app`, 409);
         }
       }
 
@@ -532,7 +532,7 @@ export class Talentify {
       if (!session.active || !session.wallet) throw new AgentError(`Client agent wallet unavailable: ${session.reasons.join("; ") || "no active session"}`, 403);
       const payer = session.wallet;
 
-      // condition iv: firm, taker-bound quotes — one per currency
+      // condition iv: firm, taker-bound quotes - one per currency
       const groups = new Map<string, { token: Token; rows: ContributionDTO[]; total: bigint; quote?: FxQuote }>();
       for (const r of rows) {
         const g = groups.get(r.token) ?? { token: this.token(r.token), rows: [], total: 0n };
@@ -593,7 +593,7 @@ export class Talentify {
       }
 
       const expiry = Math.min(...[...groups.values()].map((g) => g.quote!.expiresAt));
-      if (expiry * 1000 < Date.now()) throw new AgentError("Quote expired before execution — retry", 409);
+      if (expiry * 1000 < Date.now()) throw new AgentError("Quote expired before execution - retry", 409);
 
       const txHash = await this.wallet.execute(client, calls);
       await Promise.all([...groups.values()].map((g) => this.fx.submit(g.quote!, txHash)));
@@ -765,7 +765,7 @@ export class Talentify {
     if (bounty.kind === "usd") amount = await this.usdToLocal(token, bounty.usd);
     else {
       if (bounty.symbol && this.tokenBySymbol(bounty.symbol)?.address !== token.address) {
-        return { handled: false, reason: `bounty is in ${bounty.symbol}, but @${pr.user.login} is paid in ${token.symbol} — use a $ amount` };
+        return { handled: false, reason: `bounty is in ${bounty.symbol}, but @${pr.user.login} is paid in ${token.symbol} - use a $ amount` };
       }
       amount = parseUnits(bounty.amount, token.decimals);
     }

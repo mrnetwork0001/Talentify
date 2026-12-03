@@ -99,7 +99,7 @@ export function CountUp({ value, active, format, duration }: { value: number; ac
 }
 
 /**
- * 3D tilt that follows the pointer, with a holographic foil sheen —
+ * 3D tilt that follows the pointer, with a holographic foil sheen -
  * the way a banknote catches the light.
  */
 export function TiltCard({ children, className, max = 7 }: { children: ReactNode; className?: string; max?: number }) {

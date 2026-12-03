@@ -9,7 +9,7 @@ const bool = z
   .optional()
   .transform((v) => (v === undefined || v === "" ? undefined : ["1", "true", "yes", "on"].includes(v.toLowerCase())));
 
-/** Anvil's well-known dev keys. Public — only ever used on chain 31337. */
+/** Anvil's well-known dev keys. Public - only ever used on chain 31337. */
 export const ANVIL_KEYS = {
   deployer: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
   agent: "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d",
@@ -27,12 +27,12 @@ const Env = z.object({
   AGENT_PRIVATE_KEY: hexKey.optional(),
   /** Altana session key the agent signs with. Defaults to the agent key. */
   AGENT_SESSION_PRIVATE_KEY: hexKey.optional(),
-  /** Client admin key — local demo and `altana-setup` only. Never needed by the running agent. */
+  /** Client admin key - local demo and `altana-setup` only. Never needed by the running agent. */
   CLIENT_PRIVATE_KEY: hexKey.optional(),
 
   REGISTRY_ADDRESS: addr.optional(),
   DEPLOYED_AT_BLOCK: z.coerce.bigint().optional(),
-  /** ERC-8021 attribution code — use the one issued when you enrolled in the hackathon. */
+  /** ERC-8021 attribution code - use the one issued when you enrolled in the hackathon. */
   ATTRIBUTION_CODE: z.string().regex(/^[a-z0-9_]{1,32}$/).default("celo_talentify"),
 
   FX_PROVIDER: z.enum(["local", "textile"]).optional(),

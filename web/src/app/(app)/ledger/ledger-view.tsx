@@ -38,12 +38,12 @@ export function LedgerView() {
       </div>
 
       <div className="mt-10 grid grid-cols-2 gap-x-8 gap-y-6 md:grid-cols-4">
-        <Stat label="USD₮ converted" value={s ? fmtUsdt(s.totalUsdtConverted) : "—"} sub={s ? `via ${s.providers.fx}` : undefined} />
-        <Stat label="Payouts settled" value={s?.paidCount ?? "—"} sub={s ? `${s.uniqueRecipients} people · ${s.byToken.length} currencies` : undefined} />
-        <Stat label="Self-verified" value={s ? `${s.selfLinkedContributors}/${s.contributors}` : "—"} sub="contributors with a Self Agent ID" />
+        <Stat label="USD₮ converted" value={s ? fmtUsdt(s.totalUsdtConverted) : "-"} sub={s ? `via ${s.providers.fx}` : undefined} />
+        <Stat label="Payouts settled" value={s?.paidCount ?? "-"} sub={s ? `${s.uniqueRecipients} people · ${s.byToken.length} currencies` : undefined} />
+        <Stat label="Self-verified" value={s ? `${s.selfLinkedContributors}/${s.contributors}` : "-"} sub="contributors with a Self Agent ID" />
         <Stat
           label="ERC-8004 reputation"
-          value={s?.reputation.feedbackCount ?? "—"}
+          value={s?.reputation.feedbackCount ?? "-"}
           sub={agentId ? <a className="underline underline-offset-2" href={cfg.data!.erc8004.scanUrl} target="_blank" rel="noreferrer">agent #{agentId} on 8004scan</a> : "agent not registered"}
         />
       </div>
@@ -88,7 +88,7 @@ export function LedgerView() {
                       <td className="num px-3 py-4 text-[11px] text-rose">{serial(r.id)}</td>
                       <td className="whitespace-nowrap px-3 py-4 text-muted">{timeAgo(r.paidAt)}</td>
                       <td className="max-w-[280px] px-3 py-4">
-                        <div className="display truncate text-[19px] leading-tight">{r.description ?? "—"}</div>
+                        <div className="display truncate text-[19px] leading-tight">{r.description ?? "-"}</div>
                         {r.source?.kind === "github" && <a href={r.source.url} target="_blank" rel="noreferrer" className="label mt-0.5 inline-block hover:!text-ink">merged PR · {r.source.repo}#{r.source.number}</a>}
                         {r.source?.kind === "claim" && <span className="label mt-0.5 inline-block">agent claim · x402</span>}
                       </td>
@@ -104,7 +104,7 @@ export function LedgerView() {
                         <div className="label !text-[9.5px]">{t?.symbol}</div>
                       </td>
                       <td className="num px-3 py-4 text-right">{fmtUsdt(r.usdtIn)}</td>
-                      <td className="num px-3 py-4 text-right text-muted">{rate ? `${t?.prefix}${rate.toFixed(2)}` : "—"}</td>
+                      <td className="num px-3 py-4 text-right text-muted">{rate ? `${t?.prefix}${rate.toFixed(2)}` : "-"}</td>
                       <td className="px-3 py-4 text-right">
                         <Link href={`/receipt/${r.id}`} className="whitespace-nowrap text-[13px] font-semibold underline decoration-ink/30 underline-offset-4 group-hover:decoration-ink">
                           Receipt

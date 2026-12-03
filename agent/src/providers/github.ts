@@ -16,9 +16,9 @@ export function signGithubBody(secret: string, rawBody: string) {
 
 /**
  * Bounty labels:
- *   `bounty:50000`        — 50,000 in the contributor's own payout currency
- *   `bounty:50000 cngn`   — 50,000 cNGN (must match the contributor's currency)
- *   `bounty:$25`          — US$25, converted to the contributor's currency at Textile's price
+ *   `bounty:50000`        - 50,000 in the contributor's own payout currency
+ *   `bounty:50000 cngn`   - 50,000 cNGN (must match the contributor's currency)
+ *   `bounty:$25`          - US$25, converted to the contributor's currency at Textile's price
  */
 export type Bounty = { kind: "usd"; usd: number } | { kind: "local"; amount: string; symbol?: string };
 

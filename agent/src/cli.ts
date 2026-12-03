@@ -15,7 +15,7 @@ import { SIGNED_MESSAGES, Talentify, explain } from "./talentify.ts";
 import { AltanaWallet } from "./providers/wallet.ts";
 import { signGithubBody } from "./providers/github.ts";
 
-const program = new Command().name("talentify").description("Talentify agent — pays verified talent in local stablecoins on Celo").option("--json", "machine-readable output");
+const program = new Command().name("talentify").description("Talentify agent - pays verified talent in local stablecoins on Celo").option("--json", "machine-readable output");
 
 let tf: Talentify | undefined;
 const agent = async () => (tf ??= await Talentify.create(loadConfig()));
@@ -157,7 +157,7 @@ program.command("payroll").description("Pay several approved contributions in on
 program.command("check-session").description("The client's agent wallet session").option("--client <addr>").action(run(async (o) => {
   const t = await agent();
   const s = await t.sessionStatus(clientAddr(t, o));
-  out(`${s.active ? "✓ active" : "✗ inactive"} · wallet ${s.wallet ?? "—"} · ${fmtUsdt(s.remainingUsdt)} of ${fmtUsdt(s.capUsdt)}/${s.period} · balance ${fmtUsdt(s.balanceUsdt)}${s.reasons.length ? `\n  ${s.reasons.join("\n  ")}` : ""}`, s);
+  out(`${s.active ? "✓ active" : "✗ inactive"} · wallet ${s.wallet ?? "-"} · ${fmtUsdt(s.remainingUsdt)} of ${fmtUsdt(s.capUsdt)}/${s.period} · balance ${fmtUsdt(s.balanceUsdt)}${s.reasons.length ? `\n  ${s.reasons.join("\n  ")}` : ""}`, s);
 }));
 
 program.command("list-pending").option("--client <addr>").action(run(async (o) => {
@@ -180,7 +180,7 @@ program.command("receipt").requiredOption("--tx <ref>", "payout tx or contributi
     "TALENTIFY PAYOUT RECEIPT",
     `  paid        ${fmtToken(r.amount, tok)} ${tok.symbol}`,
     `  to          ${r.contributor.githubHandle ? "@" + r.contributor.githubHandle : r.contributor.selfAgentId} (${r.contributor.payoutAddress})${r.contributor.selfLinked ? " · Self-verified" : ""}`,
-    `  for         ${r.description ?? "—"}`,
+    `  for         ${r.description ?? "-"}`,
     `  converted   ${fmtUsdt(r.usdtIn)} USD₮ (${tok.prefix}${r.effectiveRate.toFixed(2)}/$1)${r.quote?.rfqId ? ` · ${r.quote.provider} ${r.quote.rfqId}` : ""}`,
     `  from        ${r.payer} (agent wallet of ${r.client})`,
     `  batch       ${r.batchSize} payout(s) in this tx${r.reputation ? ` · ERC-8004 feedback for agent #${r.reputation.agentId}` : ""}`,

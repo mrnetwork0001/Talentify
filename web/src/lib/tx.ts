@@ -45,7 +45,7 @@ export function useTx(code = "celo_talentify") {
         if (r.status !== "success") throw new Error(`Transaction reverted (${hash})`);
         hashes.push(hash);
       }
-      toast.push({ kind: "success", title: opts.success ?? `${label} — done`, detail: hashes.at(-1) });
+      toast.push({ kind: "success", title: opts.success ?? `${label} - done`, detail: hashes.at(-1) });
       await qc.invalidateQueries();
       return hashes;
     } catch (e) {
