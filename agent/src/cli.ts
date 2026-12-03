@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { erc20Abi } from "viem";
 import { x402Client, wrapFetchWithPayment, decodePaymentResponseHeader } from "@x402/fetch";
 import { registerExactEvmScheme } from "@x402/evm/exact/client";
-import { fmtToken, fmtUsdt, talentifyRegistryAbi } from "@talentify/shared";
+import { explorerTx, fmtToken, fmtUsdt, talentifyRegistryAbi } from "@talentify/shared";
 import { ANVIL_KEYS, loadConfig } from "./config.ts";
 import { SIGNED_MESSAGES, Talentify, explain } from "./talentify.ts";
 import { AltanaWallet } from "./providers/wallet.ts";
@@ -247,7 +247,7 @@ program.command("self-register").description("Register a Self Agent ID (linked m
   }));
 
 program.command("claimer-setup").description("Give the claimer agent gas and $0.03 USD₮, register it as a contributor, and open the client to agent claims")
-  .option("--token <symbol>", "payout token", "cNGN").option("--gh <handle>", "GitHub handle", "")
+  .option("--token <symbol>", "payout token", "cNGN").option("--gh <handle>", "GitHub handle", "").option("--url <base>", "agent base URL (default: this machine)", "")
   .action(run(async (o) => {
     const t = await agent();
     const key = process.env.CLAIMER_PRIVATE_KEY as Hex | undefined;
@@ -279,7 +279,7 @@ program.command("claimer-setup").description("Give the claimer agent gas and $0.
     }
     const clientAddress = client.account.address;
     const signature = await client.signMessage({ message: SIGNED_MESSAGES.claims(true, clientAddress) });
-    const res = await fetch(`http://localhost:${t.cfg.port}/api/claims/settings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client: clientAddress, enabled: true, signature }) });
+    const res = await fetch(`${o.url || `http://localhost:${t.cfg.port}`}/api/claims/settings`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client: clientAddress, enabled: true, signature }) });
     if (!res.ok) throw new Error(`claims settings: ${res.status} ${await res.text()}`);
     out(`✓ claimer ${me} ready · client ${clientAddress} accepts agent claims`, { claimer: me, client: clientAddress });
   }));
@@ -293,7 +293,14 @@ program.command("claimer-claim").description("The claimer agent submits work: Se
     if (!key) throw new Error("CLAIMER_PRIVATE_KEY missing: run self-register --as claimer");
     const base = o.url || `http://localhost:${t.cfg.port}`;
     const selfAgent = new SelfAgent({ privateKey: key, registryAddress: t.cfg.addresses.selfRegistry, rpcUrl: t.cfg.rpcUrl ?? t.clients.chain.rpcUrls.default.http[0] });
-    const signedFetch = ((input: RequestInfo | URL, init?: RequestInit) => selfAgent.fetch(String(input), init as never)) as typeof fetch;
+    // x402 calls this with a Request (and adds the payment header on the retry): Self-sign each attempt afresh, keeping every header.
+    const signedFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      const body = (await req.text()) || undefined; // the exact string signed is the one sent
+      const headers = new Headers(req.headers);
+      for (const [k, v] of Object.entries(await selfAgent.signRequest(req.method, req.url, body))) headers.set(k, v);
+      return fetch(req.url, { method: req.method, headers, body, redirect: req.redirect, signal: req.signal });
+    }) as typeof fetch;
     const payer = new x402Client();
     registerExactEvmScheme(payer, { signer: privateKeyToAccount(key) } as never);
     const paidFetch = wrapFetchWithPayment(signedFetch, payer);
@@ -301,7 +308,12 @@ program.command("claimer-claim").description("The claimer agent submits work: Se
     const res = await paidFetch(`${base}/x402/claims`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client, amount: o.amount, description: o.desc }) });
     const paid = res.headers.get("payment-response") ?? res.headers.get("x-payment-response");
     const receipt = paid ? decodePaymentResponseHeader(paid) : null;
-    out(`${res.status} ${await res.text()}\n  x402 settlement: ${JSON.stringify(receipt)}`, { status: res.status, receipt });
+    const tx = receipt?.transaction || null;
+    const link = tx && explorerTx(t.cfg.chainId, tx);
+    const settlement = receipt
+      ? `x402 settlement ${receipt.success ? "✓" : "✗"} tx ${tx ?? "(none)"}${link ? ` · ${link}` : ""}${receipt.errorReason ? ` · ${receipt.errorReason}` : ""}`
+      : "x402 settlement: none (no payment-response header)";
+    out(`${res.status} ${await res.text()}\n  ${settlement}`, { status: res.status, settlementTx: tx, receipt });
   }));
 
 program.command("seed-local").description("Seed the local chain with the full demo").action(run(async () => {
