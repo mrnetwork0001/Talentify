@@ -59,12 +59,9 @@ export function HomeView() {
               <WordRise text="for approved work." start={385} />
             </h1>
             <Reveal delay={550}>
-              <p className="mt-7 max-w-[34rem] text-[17px] leading-[1.6] text-ink-2">
-                Talentify is an agent on Celo that pays contributors in their own stablecoin: cNGN, IDRX, wARS, wBRL, wMXN or wCOP.
-                You create an Altana wallet here with a passkey (Face ID, Touch ID or your phone), add USD₮ and set a weekly cap.
-                When you approve work, the agent checks the payee is a Self-verified person, converts on Textile FX
-                to <span className="font-semibold text-ink">exactly</span> what's owed and pays in one transaction. Talentify never
-                holds your key, and one passkey tap stops the agent.
+              <p className="mt-7 max-w-[30rem] text-[18px] leading-[1.55] text-ink-2">
+                You approve the work. Talentify pays the person — <span className="font-semibold text-ink">exactly</span> what's owed,
+                in naira, pesos, reais or rupiah — from a wallet only your passkey controls.
               </p>
             </Reveal>
             <Reveal delay={700}>
