@@ -6,6 +6,8 @@ A client funds a capped agent wallet with USD₮ (Tether's US dollar stablecoin)
 
 Built for Celo's "Agents Open for Business" hackathon (submissions close 7 Dec 2026) · **Live on Celo mainnet** · App: https://talentify.mrnetwork.tech · Agent API: https://api.talentify.mrnetwork.tech · Demo: `<VIDEO_URL>` · Code: [github.com/mrnetwork0001/Talentify](https://github.com/mrnetwork0001/Talentify)
 
+![The Talentify landing page: "Pay talent in their own currency, only for approved work", with the first mainnet payout note for ₦1,500](docs/screenshots/landing.jpg)
+
 **Judges, start here:** the demo video `<VIDEO_URL>`, then the public ledger at https://talentify.mrnetwork.tech/ledger, which needs no wallet. The first payout settled on mainnet on 3 Dec 2026: exactly ₦1,500 cNGN to a Self-verified contributor, converted from USD₮ on Textile FX and paid from the client's passkey wallet in [one transaction](https://celoscan.io/tx/0x6245a954284a8112ea7a2c243a057e256053e7d6a815acb75c1521f9b514bce0). Everything on-chain is on Celo mainnet (chain 42220) and carries the ERC-8021 attribution tag `celo_6b4e55205899`:
 
 | What | Where |
@@ -371,6 +373,8 @@ flowchart TB
 
 On the website (`/client/wallet`) the client connects their wallet, creates an Altana wallet with a passkey, funds it and grants the agent a session with one passkey prompt; the connected wallet then signs the session over to the agent and sends `setPayer` and `setApprover`. From the command line, `pnpm cli:mainnet altana-setup --cap 2.6 --days 14` does it on the client's own address instead: Altana turns it into a smart account (EIP-7702; a KeyStore registration fee of about 9 CELO for each key), grants the agent's session key and the agent sets the wallet as payer and itself as approver. The contributor's **Verify with Self** button starts a Self registration session in "linked" mode with their wallet as owner, shows the QR (or a deep link on a phone), and the page completes registration once Self writes the proof on Celo.
 
+![The client's Agent wallet page: an Altana smart agentic wallet controlled by a passkey, with a live session of 8 USD₮ a week, its session key, expiry and allowlist, and the Change cap and Revoke now buttons](docs/screenshots/agent-wallet.jpg)
+
 **Passkey wallets** (`web/src/lib/altana.ts`, agent routes `/api/altana/*`). The agent never sees the passkey. The browser grants a session to a key the agent derives from its master session key for this client, this wallet and an epoch: Altana never registers a revoked key again, so after a revoke the wallet moves to the next epoch's key. Before the wallet is funded, the agent keeps a copy of the passkey's public credential (signed for by the connected wallet), so **Find it with my passkey** works from any browser. The agent adopts a posted session only after checking the client's signature, that the session is for its derived key and allows every contract a payout calls, and that the key is on the wallet on-chain (`accountHasKey`). **Revoke now** is one passkey prompt, then a signed note the agent accepts only once the key is gone from the wallet.
 
 **Spend limits and Change cap.** Altana spends a token from a session only if the session has a limit for it, so a grant carries the weekly USD₮ cap and a weekly limit for each payout stablecoin (`GET /api/altana/spend-limits`: the cap at Textile's live price with 50% headroom, or three times a reference price when Textile has no quote). A session without limits for the payout currencies is held with a message saying so. Altana never widens a key's permissions, so **Change cap** grants a session to the next epoch's key and then revokes the old key, two passkey prompts; Altana charges its CELO key fee again for the new key. On mainnet this is how the first client moved from 2.50 to 8 USD₮ a week ([grant](https://celoscan.io/tx/0xa8de91c315b131d215ae3f626a5f5268635e9710cfb35dcbc7d7cfb0e5efe72f), [revoke](https://celoscan.io/tx/0xfff04abfb68af320fdcecf74e0a0236852a185f02c879184e30a49747fd06c9b)).
@@ -395,6 +399,8 @@ On the website (`/client/wallet`) the client connects their wallet, creates an A
 - **Tests.** 29 Foundry tests, 1 of them a fuzz test (256 runs), all passing on 2 Dec 2026. They cover exact delivery in 6- and 18-decimal tokens, one quote paying many people, atomic revert when one `settle()` fails, double pay, payer-only settlement, suspended contributors, stale and missing Self proofs, linked Self agents (only the owner registers, fresh proof required, one contributor per human), the weekly cap per human, the session cap, revoke, expiry and allowlist, taker-bound reactor orders, ERC-8004 feedback in the same batch and no self-rating.
 
 ## Live on mainnet, and what is still to come
+
+![The public ledger on mainnet: the first payout, ₦1,500 cNGN to a Self-verified contributor for an x402 agent claim, converted from $1.0409 USD₮ and tagged celo_6b4e55205899](docs/screenshots/ledger.jpg)
 
 | Live on Celo mainnet, verified | How it was checked |
 | --- | --- |
