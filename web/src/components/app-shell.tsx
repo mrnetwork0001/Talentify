@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { useConnection, useDisconnect } from "wagmi";
 import {
+  BadgeCheck,
   Bot,
   Ellipsis,
   GitMerge,
@@ -22,6 +23,7 @@ import {
 import { shortAddr } from "@talentify/shared";
 import { useContributions, useHydrated, usePendingHeld, useSession } from "@/lib/api";
 import { chain } from "@/lib/wagmi";
+import { useGithubVerified } from "@/components/github-proof";
 import { ConnectButton, ConnectModal } from "./connect-modal";
 import { Ticker } from "./header";
 import { Mark } from "./mark";
@@ -39,6 +41,7 @@ export const NAV: NavItem[] = [
   { id: "claims", href: "/client/claims", label: "Agent claims", icon: Bot },
   { id: "wallet", href: "/client/wallet", label: "Agent wallet", icon: Wallet },
   { id: "passbook", href: "/contributor", label: "Passbook", icon: NotebookTabs },
+  { id: "prove-github", href: "/prove-github", label: "Prove GitHub", icon: BadgeCheck },
   { id: "ledger", href: "/ledger", label: "Public ledger", icon: ScrollText },
 ];
 
@@ -48,7 +51,7 @@ const GROUPS: { label: string; ids: string[] }[] = [
   { label: "Pay", ids: ["contributions", "new", "payroll"] },
   { label: "Automate", ids: ["github", "claims"] },
   { label: "Budget", ids: ["wallet"] },
-  { label: "Get paid", ids: ["passbook"] },
+  { label: "Get paid", ids: ["passbook", "prove-github"] },
   { label: "Public", ids: ["ledger"] },
 ];
 
@@ -58,14 +61,16 @@ const BAR = ["overview", "contributions", "wallet", "passbook"];
 const byId = (id: string) => NAV.find((n) => n.id === id)!;
 export const isActive = (n: NavItem, path: string | null) => (n.exact ? path === n.href : !!path?.startsWith(n.href));
 
-type Count = { waiting?: number; urgent?: number; note?: string };
+/** `done` marks something finished (a calm tick, never a count): e.g. a GitHub handle already proven. */
+type Count = { waiting?: number; urgent?: number; done?: boolean; note?: string };
 
-/** Live counts for the signed-in client: work waiting for approval, payouts held, a wallet that needs attention. */
+/** Live counts for the signed-in wallet: work waiting for approval, payouts held, a wallet that needs attention, a proven GitHub. */
 export function useNavCounts(): Record<string, Count> {
   const { address } = useConnection();
   const rows = useContributions({ client: address }, !!address).data ?? [];
   const held = usePendingHeld().data?.held ?? {};
   const session = useSession(address).data;
+  const github = useGithubVerified(address);
   // The budget badge is for clients: only a wallet that already has a payer wallet, or has recorded work as a client, is nudged.
   const isClient = !!session?.wallet || rows.length > 0;
   const pending = rows.filter((r) => r.status === "pending").length;
@@ -73,6 +78,7 @@ export function useNavCounts(): Record<string, Count> {
   return {
     contributions: { waiting: pending, urgent: stuck, note: [pending && `${pending} to approve`, stuck && `${stuck} held`].filter(Boolean).join(" · ") },
     wallet: address && session && !session.active && isClient ? { urgent: 1, note: session.wallet ? "session inactive" : "not set up" } : {},
+    "prove-github": address && github.verified ? { done: true, note: "proven" } : {},
   };
 }
 
@@ -189,7 +195,7 @@ function Sidebar({ path, collapsed, onToggle }: { path: string | null; collapsed
                     >
                       {active && <span aria-hidden className="nav-stub absolute inset-y-0 left-0 w-[6px] bg-note" />}
                       <span className="relative">
-                        <n.icon className="h-5 w-5" strokeWidth={active ? 1.9 : 1.6} />
+                        <n.icon className={cx("h-5 w-5", c.done && "text-brand-2")} strokeWidth={active ? 1.9 : 1.6} />
                         {!!c.urgent && <span className="absolute -right-1.5 -top-1 hidden h-2.5 w-2.5 animate-pulse rounded-full bg-rose ring-2 ring-surface rail:block" />}
                         {!c.urgent && !!c.waiting && <span className="absolute -right-1.5 -top-1 hidden h-2 w-2 rounded-full bg-sun ring-2 ring-surface rail:block" />}
                       </span>
@@ -197,6 +203,12 @@ function Sidebar({ path, collapsed, onToggle }: { path: string | null; collapsed
                       {id === "wallet" && !!c.urgent && <span className="label !text-[9.5px] !text-rose rail:hidden">{c.note === "not set up" ? "Set up" : "Off"}</span>}
                       {id !== "wallet" && !!c.urgent && <Badge tone="urgent">{c.urgent}</Badge>}
                       {!!c.waiting && <Badge>{c.waiting}</Badge>}
+                      {c.done && (
+                        <span className="label !text-[9.5px] !text-brand-2 rail:hidden">
+                          <span aria-hidden>✓ </span>
+                          {c.note}
+                        </span>
+                      )}
                     </Link>
                     <span className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden -translate-y-1/2 whitespace-nowrap bg-ink px-2.5 py-1.5 text-[12.5px] text-paper opacity-0 transition-opacity group-hover/tip:opacity-100 group-focus-within/tip:opacity-100 rail:block">
                       {n.label}

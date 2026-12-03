@@ -4,10 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { useConnection, useDisconnect } from "wagmi";
-import { Bot, GitMerge, House, LogOut, ScrollText, Sheet, SquarePen, Wallet } from "lucide-react";
+import { BadgeCheck, Bot, GitMerge, House, LogOut, ScrollText, Sheet, SquarePen, Wallet } from "lucide-react";
 import { shortAddr } from "@talentify/shared";
 import { useAgentConfig, useHydrated } from "@/lib/api";
 import { chain } from "@/lib/wagmi";
+import { useGithubVerified } from "@/components/github-proof";
 import { ConnectModal } from "./connect-modal";
 import { Mark } from "./mark";
 
@@ -20,6 +21,7 @@ export function MoreView() {
   const hydrated = useHydrated();
   const [open, setOpen] = useState(false);
   const connected = hydrated && isConnected && !!address;
+  const github = useGithubVerified(connected ? address : undefined);
 
   // wide windows never show a phone screen
   useEffect(() => {
@@ -58,6 +60,16 @@ export function MoreView() {
         <Row href="/client/payroll" icon={<Sheet />} title="Payroll run" sub="Pay everyone in one transaction" />
         <Row href="/client/github" icon={<GitMerge />} title="GitHub bounties" sub="Pay automatically when a PR merges" />
         <Row href="/client/claims" icon={<Bot />} title="Agent claims" sub="Let verified AI agents submit work" />
+      </Group>
+
+      <Group title="Get paid">
+        <Row
+          href="/prove-github"
+          icon={<BadgeCheck />}
+          title="Prove GitHub"
+          sub="So merged bounty PRs pay you automatically"
+          aside={connected && github.verified ? <span className="label shrink-0 !text-brand-2"><span aria-hidden>✓ </span>proven</span> : undefined}
+        />
       </Group>
 
       <Group title="Read">
@@ -105,14 +117,15 @@ function Tile({ children, tone }: { children: ReactNode; tone?: "rose" }) {
   );
 }
 
-function Row({ href, icon, title, sub }: { href: string; icon: ReactNode; title: string; sub: string }) {
+function Row({ href, icon, title, sub, aside }: { href: string; icon: ReactNode; title: string; sub: string; aside?: ReactNode }) {
   return (
     <Link href={href} className="tap flex min-h-[68px] items-center gap-4 px-4">
       <Tile>{icon}</Tile>
-      <span className="min-w-0">
+      <span className="min-w-0 flex-1">
         <span className="block font-semibold">{title}</span>
         <span className="block text-[13px] text-muted">{sub}</span>
       </span>
+      {aside}
     </Link>
   );
 }
