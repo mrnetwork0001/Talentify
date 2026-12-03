@@ -683,10 +683,10 @@ function celoToSend(q: GrantQuote) {
 }
 
 /** What granting the agent a session on this wallet costs, against what the wallet holds. Rechecks until it is funded. */
-function useGrantQuote(cfg: AgentConfig, rec: PasskeyRecord | null, terms: Terms | null) {
+function useGrantQuote(cfg: AgentConfig, rec: PasskeyRecord | null, terms: Terms | null, epoch?: number) {
   return useQuery({
-    queryKey: ["altana-quote", rec?.wallet, terms?.capUsdt.toString(), terms?.days],
-    queryFn: async () => quoteGrant(grantInput(cfg, rec!, await fetchSessionKey(rec!.client, rec!.wallet), terms!)),
+    queryKey: ["altana-quote", rec?.wallet, terms?.capUsdt.toString(), terms?.days, epoch],
+    queryFn: async () => quoteGrant(grantInput(cfg, rec!, await fetchSessionKey(rec!.client, rec!.wallet, epoch), terms!)),
     enabled: !!rec && !!terms,
     placeholderData: keepPreviousData,
     refetchInterval: (q) => (q.state.data?.sufficient ? false : 10_000),
@@ -976,12 +976,35 @@ function PasskeyControls({ client, cfg, rec, s }: { client: Address; cfg: AgentC
   const [days, setDays] = useState(() => daysLeft(s.expiresAt) ?? DEFAULT_DAYS);
   const terms = parseTerms(cap, days);
   const renewing = !s.active;
-  const quote = useGrantQuote(cfg, renewing ? rec : null, terms);
+  // Altana never widens a session key's permissions (cap, tokens), so a change grants the next key and then
+  // revokes the current one. The new key is registered with Altana, which charges its key fee in CELO again.
+  const nextEpoch = (s.keyEpoch ?? 0) + 1;
+  const quote = useGrantQuote(cfg, renewing || editing ? rec : null, terms, renewing ? undefined : nextEpoch);
+  const toast = useToast();
+  const [retiring, setRetiring] = useState<string | null>(null);
 
   async function update() {
     if (!terms) return;
-    const ok = await grant(rec, terms, { makePayer: false, epoch: renewing ? undefined : s.keyEpoch, success: renewing ? "New session granted" : "Session updated" });
-    if (ok) setEditing(false);
+    if (renewing) {
+      await grant(rec, terms, { makePayer: false, success: "New session granted" });
+      return;
+    }
+    const oldEpoch = s.keyEpoch;
+    const ok = await grant(rec, terms, { makePayer: false, epoch: nextEpoch, success: "New session granted with the new limits" });
+    if (!ok) return;
+    setEditing(false);
+    if (oldEpoch === undefined) return;
+    // The agent now signs with the new key. Revoke the old one on-chain so it can never be used again.
+    try {
+      setRetiring("Revoking the previous session key");
+      const old = await fetchSessionKey(client, rec.wallet, oldEpoch);
+      await revokeAgentSession({ rec, key: old, usdt: cfg.usdt.address, attributionCode: cfg.attributionCode, onStep: setRetiring });
+      toast.push({ kind: "success", title: "Previous session key revoked" });
+    } catch (e) {
+      toast.push({ kind: "error", title: "The new session is live, but the previous key is still authorized", detail: `${explain(e)} Revoke it later from this page.` });
+    } finally {
+      setRetiring(null);
+    }
   }
 
   if (renewing) {
@@ -1012,13 +1035,15 @@ function PasskeyControls({ client, cfg, rec, s }: { client: Address; cfg: AgentC
         <div className="space-y-3">
           <TermsInputs cap={cap} days={days} onCap={setCap} onDays={setDays} />
           <p className="text-xs text-muted">
-            Your passkey approves the new terms, and the session then ends this many days from today. The agent keeps the same session key, so
-            there is no setup fee.
+            Altana never widens an existing session, so new limits come with a new session key: Altana charges its key fee in CELO again
+            (partly refunded), and your passkey approves twice, once for the new session and once to revoke the old key.
           </p>
-          <Button className="w-full" loading={!!step} disabled={!terms || !!revoking} onClick={update}>Update the session</Button>
+          {quote.data?.sufficient !== true && <FundWallet cfg={cfg} wallet={rec.wallet} quote={quote} />}
+          <Button className="w-full" loading={!!step || !!retiring} disabled={!terms || !!revoking || quote.data?.sufficient !== true} onClick={update}>Update the session</Button>
+          {!step && terms && <GrantBlocked quote={quote} />}
         </div>
       )}
-      <StepNote step={step ?? revoking} />
+      <StepNote step={step ?? revoking ?? retiring} />
       <WithdrawFunds client={client} cfg={cfg} rec={rec} />
     </div>
   );

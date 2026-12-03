@@ -211,7 +211,7 @@ export class AltanaWallet implements AgentWallet {
     else if (wallet && getAddress(s.walletAddress) !== getAddress(wallet)) reasons.push(`The Altana session is for wallet ${getAddress(s.walletAddress)}, not the payer wallet`);
     // A payout approves the bought local stablecoin to the registry; Altana refuses tokens the session has no limit for.
     if (s && this.payoutTokens.length && !this.payoutTokens.every((t) => (s.permissions.spend ?? []).some((p) => p.token?.toLowerCase() === t.toLowerCase()))) {
-      reasons.push("The session has no limit for the payout currencies, so payouts are held. Update it with Change cap (no setup fee).");
+      reasons.push("The session has no limit for the payout currencies, so payouts are held. Update it with Change cap (a new session key, so Altana charges its key fee again).");
     }
     if (wallet && bal === 0n) reasons.push("Wallet has no USD₮");
     return {
