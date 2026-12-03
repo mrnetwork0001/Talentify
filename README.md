@@ -4,15 +4,16 @@
 
 A client funds a capped agent wallet with USD₮ (Tether's US dollar stablecoin). A contributor proves once with Self Agent ID that they are a unique real person, and picks how they are paid: cNGN, IDRX, wARS, wBRL, wMXN or wCOP. When work is approved (a click, a CSV payroll row, a merged GitHub pull request or a claim from a verified agent), the Talentify agent takes an exact-output quote from Textile FX (foreign exchange), then swaps and pays in **one atomic transaction** from the client's own wallet (Altana on mainnet). Everything is measured against one rule: **the contributor receives exactly the amount owed, in their currency, or nothing moves.**
 
-Built for Celo's "Agents Open for Business" hackathon (submissions close 7 Dec 2026) · **Live on Celo mainnet** · App: `<LIVE_URL>` · Demo: `<VIDEO_URL>` · Code: [github.com/mrnetwork0001/Talentify](https://github.com/mrnetwork0001/Talentify)
+Built for Celo's "Agents Open for Business" hackathon (submissions close 7 Dec 2026) · **Live on Celo mainnet** · App: https://talentify.mrnetwork.tech · Agent API: https://api.talentify.mrnetwork.tech · Demo: `<VIDEO_URL>` · Code: [github.com/mrnetwork0001/Talentify](https://github.com/mrnetwork0001/Talentify)
 
-**Judges, start here:** the demo video `<VIDEO_URL>`, then the public ledger at `<LIVE_URL>/ledger`, which needs no wallet. Everything on-chain is on Celo mainnet (chain 42220) and carries the ERC-8021 attribution tag `celo_6b4e55205899`:
+**Judges, start here:** the demo video `<VIDEO_URL>`, then the public ledger at https://talentify.mrnetwork.tech/ledger, which needs no wallet (no mainnet payout has settled yet; see [what is still to come](#live-on-mainnet-and-what-is-still-to-come)). Everything on-chain is on Celo mainnet (chain 42220) and carries the ERC-8021 attribution tag `celo_6b4e55205899`:
 
 | What | Where |
 | --- | --- |
 | `TalentifyRegistry` | [`0x30ad98Ab8082C85595DAC17604566B81aa771Cd7`](https://celoscan.io/address/0x30ad98Ab8082C85595DAC17604566B81aa771Cd7), block 84,343,670 |
-| Talentify agent (ERC-8004 identity #10219, x402 PayTo) | [`0xeD77A5A4857f6043bA57476e137BC9b51c0eA836`](https://celoscan.io/address/0xeD77A5A4857f6043bA57476e137BC9b51c0eA836) · [registration tx](https://celoscan.io/tx/0x0bcfd9b271e037c5ab5972a6ad707d2763510b981abaca08b5c69b299bb70c34) |
-| First client's Altana smart agentic wallet | [`0xCc4c18c8474326801412241dba0d6f83a38bF0B1`](https://celoscan.io/address/0xCc4c18c8474326801412241dba0d6f83a38bF0B1) (EIP-7702) · session [grant](https://celoscan.io/tx/0xebae0814b464fd2970949f8caf95d3064c890258f395e08f4db4793ac35b36c5), [revoke](https://celoscan.io/tx/0x5907f46558cf078093af282cb78a50758e49870f5de4c37296b7100a1841710c), [re-grant](https://celoscan.io/tx/0x120c032a312713f6b1036d380ca2c44b5fd3a828c0f5ae6eaa73e73e0cdd08b0) |
+| Talentify agent (ERC-8004 identity #10219, x402 PayTo) | [`0xeD77A5A4857f6043bA57476e137BC9b51c0eA836`](https://celoscan.io/address/0xeD77A5A4857f6043bA57476e137BC9b51c0eA836) · [registration tx](https://celoscan.io/tx/0x0bcfd9b271e037c5ab5972a6ad707d2763510b981abaca08b5c69b299bb70c34) · [set-URI tx](https://celoscan.io/tx/0xdec2bbdb1e905f984f9b985981be8e3f9021cfb638f97b391170c15f5196ea51) to [its registration file](https://api.talentify.mrnetwork.tech/.well-known/agent-registration.json) |
+| First client's payer: an Altana smart agentic wallet controlled by a passkey, created on the website | [`0x2aB54C10c29328c2BcFCa1b57dDeCA9Ac7A3122F`](https://celoscan.io/address/0x2aB54C10c29328c2BcFCa1b57dDeCA9Ac7A3122F) · agent session key [`0x5066Ee4dD3C083EA6711eFe9291f174ae6095C93`](https://celoscan.io/address/0x5066Ee4dD3C083EA6711eFe9291f174ae6095C93), 2.50 USD₮ a week, expiry 17 Dec 2026 · payer since [this tx](https://celoscan.io/tx/0xe067ac1c8bf30f3c9a54ca9411fdd1d6e81107264ccdf918084835e1529b3243) |
+| First client's identity (its earlier Altana wallet, made with the CLI) | [`0xCc4c18c8474326801412241dba0d6f83a38bF0B1`](https://celoscan.io/address/0xCc4c18c8474326801412241dba0d6f83a38bF0B1) (EIP-7702) · session [grant](https://celoscan.io/tx/0xebae0814b464fd2970949f8caf95d3064c890258f395e08f4db4793ac35b36c5), [revoke](https://celoscan.io/tx/0x5907f46558cf078093af282cb78a50758e49870f5de4c37296b7100a1841710c), [re-grant](https://celoscan.io/tx/0x120c032a312713f6b1036d380ca2c44b5fd3a828c0f5ae6eaa73e73e0cdd08b0); it no longer pays, it is the client |
 
 ---
 
@@ -34,11 +35,11 @@ Connect any browser wallet (MetaMask, MiniPay or another injected wallet). The a
 | **Payroll run** | Paste a CSV (comma-separated values) of `recipient,amount,description`, 1 to 25 rows. Recipient is `@github`, a `0x` address or a Self ID; amount is in the contributor's currency or `$25` for US dollars at Textile's price. The client signs the file's hash once, and every row is created, approved and paid in **one** transaction. | `/client/payroll` |
 | **GitHub pay-on-merge** | Link a repo with a signed message, point its webhook at the agent, and label pull requests `bounty:$15`, `bounty:50000` or `bounty:50000 cngn`. On merge, the PR becomes a contribution with a unique reference (`keccak256("github:owner/repo#n")`), so a redelivered webhook cannot pay twice. New GitHub accounts (under `MIN_GITHUB_ACCOUNT_AGE_DAYS`, default 14) are left pending for a human. | `/client/github` |
 | **x402 work claims** | A contributor's own Self-verified agent submits work over HTTP 402 payments ("x402"): it signs the request with `@selfxyz/agent-sdk` and pays a $0.01 USD₮ fee to the agent's PayTo address; the claim lands as **pending** for the client to approve. Self decides who is served (verified, fresh proof, registered contributor) and limits it to 5 claims per human per day. | `/client/claims`; `pnpm cli:mainnet claimer-claim` |
-| **Agent wallet** | The budget: the client's Altana wallet, USD₮ balance, weekly cap, expiry, session key and the 10-contract allowlist. Grant and revoke are Altana relay transactions signed by the client's admin key (`altana-setup`, `altana-revoke`); Altana's SDK does not accept browser-extension wallets as signers yet. | `/client/wallet` |
+| **Agent wallet** | The budget: the client's Altana wallet, USD₮ balance, weekly cap, expiry, session key and the 10-contract allowlist. On the website the client creates the wallet with a **passkey** (Face ID, Touch ID or a phone), funds it from their connected wallet and grants the agent a capped session with one passkey prompt; **Change cap**, **Revoke now**, **Withdraw funds** and **Find it with my passkey** (from another browser) are on the same page. Altana's SDK does not accept browser-extension wallets as signers yet, so the passkey is the wallet's admin; the CLI (`altana-setup`, `altana-revoke`) still sets up a wallet on the client's own address with an admin key. | `/client/wallet` |
 | **Overview** | The next thing to do (no wallet yet, nothing to approve, a held payout and why), the budget, and recent work. | `/client` |
 | **Passbook** | A contributor's own payouts and pending work, their Self status and their currency, which they can change for future work with `setMyPayoutToken()`. | `/contributor` |
 | **Agent CLI** | `register-agent`, `set-agent-uri`, `altana-setup`, `altana-revoke`, `quote-check`, `self-register`, `claimer-setup`, `claimer-claim`, `add-contributor`, `create-contribution`, `approve-contribution`, `execute-payout`, `payroll`, `check-session`, `list-pending`, `receipt`, `quote`, `stats`, `github-simulate`. `--json` for machine output. | `cd agent && pnpm cli:mainnet <command>` |
-| **ERC-8004 identity** | Agent #10219. Its registration file (name, services, capabilities, registry address, attribution code) is served by the agent and was registered as a `data:` URI until the agent has a public URL; `set-agent-uri` repoints it. | `GET /.well-known/agent-registration.json` |
+| **ERC-8004 identity** | Agent #10219. Its registration file (name, services, capabilities, registry address, attribution code) is served by the agent. It was registered as a `data:` URI until the agent had a public URL; `set-agent-uri` then pointed it at https://api.talentify.mrnetwork.tech/.well-known/agent-registration.json ([tx](https://celoscan.io/tx/0xdec2bbdb1e905f984f9b985981be8e3f9021cfb638f97b391170c15f5196ea51)). | `GET /.well-known/agent-registration.json` |
 
 **The shell.** The landing page `/` has a top header; on phones a burger opens a left drawer. The app section has a collapsible left sidebar that folds to an icon rail (press `[` to toggle; the choice is remembered in the browser), and on phones a bottom bar plus a `/more` page for the rest. Receipts are print-ready pages with their own layout. The landing page's rate board reads `GET /api/rates`, a live Textile price for $1 in each corridor, cached for 60 seconds.
 
@@ -159,8 +160,8 @@ flowchart LR
 
 | Key | Lives in | Can | Can never |
 | --- | --- | --- | --- |
-| Client admin key | The client's own wallet. `CLIENT_PRIVATE_KEY` is read only by the one-off `altana-setup` and `altana-revoke` CLI commands, never by the running agent. | Create the agent wallet, grant, change or revoke the session in one transaction, fund it, set the payer, name approvers, approve or reject work | Pay someone who is not an active contributor, pay a Self-linked contributor whose proof expired, or pay a contribution twice |
-| Agent session key (`AGENT_SESSION_PRIVATE_KEY`, defaults to `AGENT_PRIVATE_KEY`) | Agent server | Send batches from the client's wallet to the allowlisted contracts, within the USD₮ cap per period, before expiry | Call a contract off the allowlist, spend past the cap, act after a revoke or after expiry, or touch the client's admin rights |
+| Client admin key | The client's own wallet. For a wallet made on the website, a passkey on the client's device. `CLIENT_PRIVATE_KEY` is read only by the one-off `altana-setup` and `altana-revoke` CLI commands, never by the running agent. | Create the agent wallet, grant, change or revoke the session in one transaction, fund it, set the payer, name approvers, approve or reject work | Pay someone who is not an active contributor, pay a Self-linked contributor whose proof expired, or pay a contribution twice |
+| Agent session key (`AGENT_SESSION_PRIVATE_KEY`, defaults to `AGENT_PRIVATE_KEY`) | Agent server. Passkey wallets get a key derived from it per client, per wallet and per epoch. | Send batches from the client's wallet to the allowlisted contracts, within the USD₮ cap per period, before expiry | Call a contract off the allowlist, spend past the cap, act after a revoke or after expiry, or touch the client's admin rights |
 | Agent key (`AGENT_PRIVATE_KEY`) | Agent server | Register contributors (it is a verifier), create, approve and reject work for clients that made it an approver, register the ERC-8004 identity | Call `settle()` (only the client or `payerOf(client)` can), move any client's USD₮, or give itself reputation |
 | Registry owner | The deployer key (`DEPLOYER_PRIVATE_KEY`) | Add or remove verifiers and payout tokens, set the Self registry, set the weekly cap per human, transfer ownership | Approve, settle or move funds |
 | Contributor key | The contributor's own wallet, which is also their Self agent address | Register once, choose the currency of future work | Register a second contributor for the same human, or change the currency of work already recorded |
@@ -350,7 +351,9 @@ flowchart TB
   CO -- "payee ready" --> RUN
 ```
 
-The client runs `pnpm cli:mainnet altana-setup --cap 2.6 --days 14`: Altana turns the client's own address into a smart account (EIP-7702; a one-time KeyStore registration fee of about 8.6 CELO), grants the agent's session key and the agent sets the wallet as payer and itself as approver. The contributor's **Verify with Self** button starts a Self registration session in "linked" mode with their wallet as owner, shows the QR (or a deep link on a phone), and the page completes registration once Self writes the proof on Celo.
+On the website (`/client/wallet`) the client connects their wallet, creates an Altana wallet with a passkey, funds it and grants the agent a session with one passkey prompt; the connected wallet then signs the session over to the agent and sends `setPayer` and `setApprover`. From the command line, `pnpm cli:mainnet altana-setup --cap 2.6 --days 14` does it on the client's own address instead: Altana turns it into a smart account (EIP-7702; a one-time KeyStore registration fee of about 8.6 CELO), grants the agent's session key and the agent sets the wallet as payer and itself as approver. The contributor's **Verify with Self** button starts a Self registration session in "linked" mode with their wallet as owner, shows the QR (or a deep link on a phone), and the page completes registration once Self writes the proof on Celo.
+
+**Passkey wallets** (`web/src/lib/altana.ts`, agent routes `/api/altana/*`). The agent never sees the passkey. The browser grants a session to a key the agent derives from its master session key for this client, this wallet and an epoch: Altana never registers a revoked key again, so after a revoke the wallet moves to the next epoch's key. Before the wallet is funded, the agent keeps a copy of the passkey's public credential (signed for by the connected wallet), so **Find it with my passkey** works from any browser. The agent adopts a posted session only after checking the client's signature, that the session is for its derived key and allows every contract a payout calls, and that the key is on the wallet on-chain (`accountHasKey`). **Revoke now** is one passkey prompt, then a signed note the agent accepts only once the key is gone from the wallet.
 
 ## Safety
 
@@ -359,16 +362,16 @@ The client runs `pnpm cli:mainnet altana-setup --cap 2.6 --days 14`: Altana turn
 - **What the agent can and can never do.** It records and approves work only for clients that named it an approver, and pays only through the session the client granted. It cannot call `settle()` itself, never holds the client's admin key, and every batch it sends is bounded by the wallet's cap, allowlist and expiry.
 - **Exact delivery.** `settle()` transfers exactly `amount` of the contribution's token from the payer and reverts with `Underdelivered(delivered, expected)` if the recipient's balance rose by less. The amount and currency are fixed when the work is recorded; changing your currency later only affects new work.
 - **Hard limits and where they live.**
-  - Session cap per period, allowlist and expiry: in the Altana wallet, enforced on-chain. The live session allows 2.60 USD₮ a week for 14 days over 10 contracts.
+  - Session cap per period, allowlist and expiry: in the Altana wallet, enforced on-chain. The live session, on the passkey wallet, allows 2.50 USD₮ a week until 17 Dec 2026 over 10 contracts.
   - Weekly USD₮ cap per verified human, across all clients: `humanWeeklyCapUsdt` (`HUMAN_WEEKLY_CAP_USDT` at deploy; off on mainnet).
   - One contributor per human: `contributorKeyOfHuman`. One contributor per payout address: `contributorKeyOf`.
   - One payment per contribution, and one contribution per external reference per client (`DuplicateRef`).
   - In the agent: at most 10 payouts a minute (`MAX_PAYOUTS_PER_MINUTE`), at most 25 rows per payroll, 240 API requests a minute per IP (`HTTP_RATE_LIMIT_PER_MIN`), 5 claims per human per day, and one payout in flight per contribution.
 - **Price protection.** Quotes are exact-output and bound to the client's wallet as taker, so a quote cannot be filled by anyone else or deliver less. The agent refuses a Textile quote below the amount owed and refuses to send once the earliest quote in the batch has expired (`QUOTE_TTL_SECONDS`). Textile's minimum firm quote is about $1 per currency. The receipt shows the rate, the fee and the quote ID.
-- **Kill switches.** The client revokes the session in one Altana transaction (`pnpm cli:mainnet altana-revoke`; done once on mainnet, see above). A revoked session key can never be registered again, so a re-grant uses a fresh key (`agent/scripts/new-session-key.mjs`). The registry's verifiers can suspend a contributor, which blocks every payout to them. `AUTOPAY=false` stops the autopilot.
+- **Kill switches.** The client revokes the session in one Altana transaction: **Revoke now** on `/client/wallet` for a passkey wallet, or `pnpm cli:mainnet altana-revoke` (done once on mainnet, see above). A revoked session key can never be registered again, so a re-grant uses a fresh key: the next epoch's derived key for a passkey wallet, or a new one from `agent/scripts/new-session-key.mjs` for the CLI. The registry's verifiers can suspend a contributor, which blocks every payout to them. `AUTOPAY=false` stops the autopilot.
 - **Mainnet refuses stand-ins.** `loadConfig()` throws "Refusing to run on a public chain with local FX or wallet stand-ins" unless `ALLOW_MOCKS_ON_MAINNET` is set, and the Self simulation route exists only on the local test chain. The web app runs on Celo mainnet only.
 - **Signed client actions.** Linking a repo, turning claims on or off and running a CSV payroll each need the client's signature over an exact message (`GET /api/messages`); a payroll signature covers the hash of the whole file. GitHub webhooks are checked with HMAC-SHA256 in constant time.
-- **Attribution on every transaction.** The agent appends the ERC-8021 suffix for `celo_6b4e55205899` (built with `@celo/attribution-tags`) to everything it sends, the web app does the same for the client's and contributor's own transactions, Altana `execute` batches carry `altana,celo_6b4e55205899`, and Textile quotes carry it as a builder code. Celo's `verifyTx` credits the agent registration to the code. Known gap: Altana SDK 1.2.0 sends `grantSession` and `revokeSession` without the tag (reported to Altana).
+- **Attribution on every transaction.** The agent appends the ERC-8021 suffix for `celo_6b4e55205899` (built with `@celo/attribution-tags`) to everything it sends, the web app does the same for the client's and contributor's own transactions, Altana `execute` batches carry `altana,celo_6b4e55205899` (Altana tags the batch's last call), the agent appends the tag to Textile's swap call itself (`transactions.swap.data`), and Textile quotes carry it as a builder code. Celo's `verifyTx` credits the agent registration and its set-URI transaction to the code. Known gap: Altana SDK 1.2.0 sends `grantSession` and `revokeSession` without the tag (reported to Altana).
 - **Tests.** 29 Foundry tests, 1 of them a fuzz test (256 runs), all passing on 2 Dec 2026. They cover exact delivery in 6- and 18-decimal tokens, one quote paying many people, atomic revert when one `settle()` fails, double pay, payer-only settlement, suspended contributors, stale and missing Self proofs, linked Self agents (only the owner registers, fresh proof required, one contributor per human), the weekly cap per human, the session cap, revoke, expiry and allowlist, taker-bound reactor orders, ERC-8004 feedback in the same batch and no self-rating.
 
 ## Live on mainnet, and what is still to come
@@ -376,9 +379,11 @@ The client runs `pnpm cli:mainnet altana-setup --cap 2.6 --days 14`: Altana turn
 | Live on Celo mainnet, verified | How it was checked |
 | --- | --- |
 | `TalentifyRegistry` with the six corridor tokens, Self's registry, the agent as verifier and the tag `celo_6b4e55205899` | Deploy broadcast in `contracts/broadcast/Deploy.s.sol/42220`; `attributionTag()`, `isVerifier()`, `selfRegistry()` and `owner()` read back on-chain |
-| ERC-8004 identity #10219, owned by the agent wallet | `ownerOf(10219)`; Celo's `verifyTx` returns `{ codes: ["celo_6b4e55205899"] }` for the registration |
-| Altana smart agentic wallet and session: 2.60 USD₮ a week, 10 contracts, expiry 16 Dec 2026 | Grant, revoke and re-grant transactions above; `GET /api/session/<client>` reports the session active |
-| Textile RFQ v2 firm, exact-output quotes bound to the Altana wallet as taker (for example ₦1,500 for $1.0394 on 2 Dec 2026), authenticated by a Textile live key | `pnpm cli:mainnet quote-check` (read-only) |
+| ERC-8004 identity #10219, owned by the agent wallet, pointing at https://api.talentify.mrnetwork.tech/.well-known/agent-registration.json | `ownerOf(10219)`; Celo's `verifyTx` returns `{ codes: ["celo_6b4e55205899"] }` for the registration and for the set-URI transaction |
+| Agent and website on a VPS behind nginx with Let's Encrypt: https://talentify.mrnetwork.tech and https://api.talentify.mrnetwork.tech | `GET /health` on the agent; see [Deploying](#deploying) |
+| A passkey-controlled Altana wallet created on the website, [`0x2aB5…3122F`](https://celoscan.io/address/0x2aB54C10c29328c2BcFCa1b57dDeCA9Ac7A3122F), and the agent's session on it: 2.50 USD₮ a week, 10 contracts, expiry 17 Dec 2026, session key `0x5066…5C93`; the client's payer since [this tx](https://celoscan.io/tx/0xe067ac1c8bf30f3c9a54ca9411fdd1d6e81107264ccdf918084835e1529b3243) | The agent adopted the session only after `accountHasKey` found its key on the wallet; `GET /api/session/<client>` reports the session active |
+| The earlier CLI-made Altana wallet on the client's own address: session granted, revoked and re-granted | Grant, revoke and re-grant transactions above; the address is now only the client's identity |
+| Textile RFQ v2 firm, exact-output quotes bound to the client's Altana wallet as taker (for example ₦1,500 for $1.0394 on 2 Dec 2026), authenticated by a Textile live key | `pnpm cli:mainnet quote-check` (read-only) |
 | Live rates for cNGN, IDRX, wARS, wBRL and wCOP | `GET /api/rates`. wMXN has no Textile liquidity at the time of writing |
 | x402 seller on `POST /x402/claims` with the Celo facilitator key | Agent boot log `x402=true` |
 
@@ -392,6 +397,15 @@ Found on the way, kept for other builders: an Altana session key's `signOrderTyp
 
 **Local test chain.** Foundry tests and the agent can still run against anvil with stand-ins (`MockAgentWallet`, `MockTextileReactor`, `MockSelfAgentRegistry`, `MockErc8004Identity`/`Reputation`, `MockERC20` tokens) that mirror the mainnet interfaces. The web app no longer connects to the local chain.
 
+## Getting paid out to a bank
+
+Talentify pays on-chain, into the contributor's own wallet. Turning that into money in a bank account happens outside Talentify. Routes we found on 3 Dec 2026:
+
+| Payout token | Off-ramp |
+| --- | --- |
+| cNGN on Celo | [Noblocks](https://noblocks.xyz) (built on Paycrest) to 174 Nigerian banks and mobile-money accounts. About ₦100 in fees on ₦1,500; minimum about ₦900. |
+| wARS, wBRL, wMXN, wCOP | Ripio's off-ramp at [ramp.ripio.com/off-ramp](https://ramp.ripio.com/off-ramp), after an identity check (KYC). |
+
 ## Tech stack
 
 Solidity 0.8.24 (via IR, optimizer 500 runs) with Foundry (forge 1.7.1) and forge-std · TypeScript 5.9 on Node with tsx 4.23, Hono 4.13 and `@hono/node-server`, viem 2.58, zod 4.6, commander 15 · `@altananetwork/sdk` 1.2.0, `@selfxyz/agent-sdk` 0.3.1, `@x402/core`, `@x402/evm`, `@x402/fetch` and `@x402/hono` 2.32, `@celo/attribution-tags` 0.7.0 · Next.js 16.4.6 (App Router), React 19.3, Tailwind CSS 4.3.3, wagmi 3.7.11, TanStack Query 5.108, lucide-react · Textile RFQ v2, Self Agent ID, ERC-8004, the Celo x402 facilitator, GitHub REST API · Celo mainnet · pnpm 9.15.9 workspaces.
@@ -400,11 +414,11 @@ Solidity 0.8.24 (via IR, optimizer 500 runs) with Foundry (forge 1.7.1) and forg
 
 **Prerequisites:** Node 22 or later, pnpm 9 (`corepack enable`), and [Foundry](https://book.getfoundry.sh) for the contract tests. Clone with submodules so `forge-std` is present: `git clone --recurse-submodules https://github.com/mrnetwork0001/Talentify`.
 
-**Against the live deployment** (read-only, no keys): point the web app at the hosted agent and open it.
+**Against the live deployment** (read-only, no keys): open https://talentify.mrnetwork.tech, or point a local web app at the hosted agent.
 
 ```bash
 pnpm install
-AGENT_ORIGIN=<agent URL> pnpm --filter @talentify/web dev   # http://localhost:3100, proxies /agent/* to the agent
+AGENT_ORIGIN=https://api.talentify.mrnetwork.tech pnpm --filter @talentify/web dev   # http://localhost:3100, proxies /agent/* to the agent
 ```
 
 **Your own agent on mainnet:**
@@ -440,7 +454,7 @@ pnpm start:mainnet                            # agent API on :8787
 | `QUOTE_TTL_SECONDS` (90), `AUTOPAY` (on with a Textile key), `POLL_INTERVAL_MS` (4000), `MAX_PAYOUTS_PER_MINUTE` (10), `HTTP_RATE_LIMIT_PER_MIN` (240), `CLAIMS_PER_HUMAN_PER_DAY` (5) | Autopilot and limits. |
 | `PORT` (8787), `PUBLIC_URL`, `WEB_URL`, `DATA_DIR` (`./data`), `STORE_SEED_B64` | Where the API listens, the URLs written into the registration file and receipts, the store, and a one-time seed for a new host's empty volume. |
 
-**Web:** `AGENT_ORIGIN` (where `/agent/*` is proxied; default `http://localhost:8787`), `NEXT_PUBLIC_RPC_URL` (default Forno). `NEXT_PUBLIC_AGENT_URL` overrides the `/agent` path if the agent is called directly.
+**Web:** `AGENT_ORIGIN` (where `/agent/*` is proxied; default `http://localhost:8787`), `NEXT_PUBLIC_RPC_URL` (default Forno), `NEXT_PUBLIC_PASSKEY_RP_ID` (the domain passkeys belong to; default the page's host name). `NEXT_PUBLIC_AGENT_URL` overrides the `/agent` path if the agent is called directly. All are read at build time.
 
 **The agent API** (`agent/src/server.ts`):
 
@@ -450,6 +464,7 @@ pnpm start:mainnet                            # agent API on :8787
 | `GET /api/contributors`, `GET /api/contributors/by-address/:address`, `GET /api/self/:address` | Contributors and Self status |
 | `GET /api/contributions`, `GET /api/contributions/:id`, `POST /api/descriptions`, `GET /api/pending` | Work, descriptions, approved-but-unpaid and held payouts |
 | `GET /api/session/:client`, `GET /api/quote` | The client's wallet session, a Textile price |
+| `GET /api/altana/session-key/:wallet`, `GET /api/altana/passkey/:client`, `POST /api/altana/passkey`, `POST /api/altana/session`, `POST /api/altana/revoked` | Passkey wallets: the agent's derived session key, the passkey backup, handing a granted session to the agent and telling it about a revoke (each `POST` signed by the client) |
 | `POST /api/payouts/:id/execute`, `POST /api/payroll` (up to 25 IDs), `POST /api/payroll/csv` (signed) | Payouts. Anyone may nudge the agent; it only pays approved work inside the session. Optional `takerProofs` when the agent has no Textile key. |
 | `GET /api/receipts/:ref`, `GET /api/ledger` | Receipts by contribution ID or transaction hash, and every paid row |
 | `GET`/`POST /api/github/repos`, `GET /api/signals/:handle`, `POST /webhooks/github` | Pay-on-merge |
@@ -471,10 +486,10 @@ What was done for the live deployment, in order:
 
 1. **Wallets and funds.** `agent/scripts/new-mainnet-wallets.mjs` created the deployer, agent and client keys; about 50 CELO was split between them and the rest swapped to USD₮ for the client on Uniswap v3 (CELO/USD₮, 0.01% pool).
 2. **Registry.** Deployed with the enrolment tag (above). Celoscan source verification is not configured yet.
-3. **Agent identity.** `register-agent` (ERC-8004 #10219, registration file as a `data:` URI until the agent is hosted; then `set-agent-uri`).
-4. **Client wallet.** `altana-setup --cap 2.6 --days 14`, funded with USD₮.
-5. **Host the agent** on Railway (or any host with a persistent volume): the repo's `railway.json` builds `Dockerfile.agent`, health-checks `/health` and runs the agent with data on `/data`. Set the variables above in the host's environment (never in the image), `PUBLIC_URL` to the agent's URL, and `STORE_SEED_B64` to `base64 agent/data/store-42220.json` for the first boot.
-6. **Host the web app** on Vercel: root directory `web`, framework Next.js, `AGENT_ORIGIN` = the agent's URL.
+3. **Agent identity.** `register-agent` (ERC-8004 #10219, registration file as a `data:` URI until the agent was hosted).
+4. **Client wallet.** First `altana-setup --cap 2.6 --days 14` on the client's own address, funded with USD₮. Then a passkey wallet made on the website (2.50 USD₮ a week, expiry 17 Dec 2026), which became the client's payer; the CLI-made wallet is now only the client's identity.
+5. **Host the agent and the website** on a VPS behind nginx, with Let's Encrypt certificates: https://talentify.mrnetwork.tech serves the website and https://api.talentify.mrnetwork.tech the agent. `scripts/deploy-vps.sh` builds both images from the committed code on the developer's machine (`Dockerfile.agent`, and `Dockerfile.web`, which packages a Next.js standalone build), loads them on the server over SSH and runs them as the Docker containers `talentify-agent` and `talentify-web` on a private `talentify` network, listening on 127.0.0.1 only, behind nginx. The website reaches the agent on that network (`AGENT_ORIGIN=http://talentify-agent:8787`). The agent's variables (above) live in an env file on the server, created by hand and never in the image; its data volume is kept across deploys. Usage: `HOST=root@<server-ip> DOMAIN=talentify.mrnetwork.tech scripts/deploy-vps.sh`. (`railway.json`, which builds `Dockerfile.agent` with data on `/data`, remains as an alternative host for the agent.)
+6. **Point the identity at the agent.** `set-agent-uri` set #10219's URI to https://api.talentify.mrnetwork.tech/.well-known/agent-registration.json ([tx](https://celoscan.io/tx/0xdec2bbdb1e905f984f9b985981be8e3f9021cfb638f97b391170c15f5196ea51)); Celo's `verifyTx` credits it to the tag.
 
 Sponsor contracts the deployment uses, all constants in `packages/shared/src/tokens.ts` and `contracts/script/Deploy.s.sol`:
 
@@ -527,8 +542,11 @@ web/src/app/(app)/                       client desk (/client and its sections),
 web/src/components/                      app shell (sidebar, phone bottom bar), landing header, connect modal,
                                          wrong-network banner, More menu, UI kit, ornaments, motion
 web/src/lib/                             wagmi config (Celo mainnet), network switch, Self linked-mode onboarding,
-                                         Textile taker-proof co-sign, agent API hooks, transaction helper
-Dockerfile.agent, railway.json           agent container and Railway config
+                                         Textile taker-proof co-sign, agent API hooks, transaction helper,
+                                         Altana passkey wallets (altana.ts)
+Dockerfile.agent, Dockerfile.web         agent container, and the website image from a Next.js standalone build
+scripts/deploy-vps.sh                    builds both images and runs them on the VPS behind nginx
+railway.json                             Railway config for the agent (an alternative host)
 web/public/logos/                        sponsor marks shown on the landing page
 Talentify_Specification.docx             the original product and technical specification
 ```
@@ -552,4 +570,4 @@ The Solidity files carry `SPDX-License-Identifier: MIT`. The TypeScript code (ag
 
 ---
 
-Talentify is an independent hackathon project, not affiliated with Celo, Textile, Altana, Self or the token issuers. It is not deployed to mainnet yet; every payout described above ran on a local chain with stand-in contracts. Exchange rates shown are indicative until a firm quote is taken.
+Talentify is an independent hackathon project, not affiliated with Celo, Textile, Altana, Self or the token issuers. It is live on Celo mainnet, but no payout has settled there yet: the payout runs described above (such as the two-currency batch) ran on a local chain with stand-in contracts, and the first mainnet payouts are next. Exchange rates shown are indicative until a firm quote is taken.

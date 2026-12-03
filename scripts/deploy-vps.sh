@@ -6,7 +6,7 @@
 # the server only loads images. Secrets: /opt/talentify/agent.env on the server is created by hand once and
 # is never touched here. The agent's data volume (/opt/talentify/data) is kept.
 #
-# Usage: HOST=root@38.49.213.208 DOMAIN=talentify.mrnetwork.tech scripts/deploy-vps.sh
+# Usage: HOST=root@<server-ip> DOMAIN=talentify.mrnetwork.tech scripts/deploy-vps.sh
 set -euo pipefail
 HOST=${HOST:?set HOST, e.g. root@1.2.3.4}
 DOMAIN=${DOMAIN:-talentify.mrnetwork.tech}
