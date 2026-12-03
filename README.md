@@ -34,12 +34,12 @@ Connect any browser wallet (MetaMask, MiniPay or another injected wallet). The a
 
 | Feature | What it is | Where |
 | --- | --- | --- |
-| **Payroll run** | Paste a CSV (comma-separated values) of `recipient,amount,description`, 1 to 25 rows. Recipient is `@github`, a `0x` address or a Self ID; amount is in the contributor's currency or `$25` for US dollars at Textile's price. The client signs the file's hash once, and every row is created, approved and paid in **one** transaction. | `/client/payroll` |
-| **GitHub pay-on-merge** | Link a repo with a signed message, point its webhook at the agent, and label pull requests `bounty:$15`, `bounty:50000` or `bounty:50000 cngn`. On merge, the PR becomes a contribution with a unique reference (`keccak256("github:owner/repo#n")`), so a redelivered webhook cannot pay twice. New GitHub accounts (under `MIN_GITHUB_ACCOUNT_AGE_DAYS`, default 14) are left pending for a human. | `/client/github` |
+| **Payroll run** | Paste a CSV (comma-separated values) of `recipient,amount,description`, 1 to 25 rows. Recipient is `@github` (only for a contributor who [proved their GitHub](#github-merge--payout)), a `0x` address or a Self ID; amount is in the contributor's currency or `$25` for US dollars at Textile's price. The client signs the file's hash once, and every row is created, approved and paid in **one** transaction. | `/client/payroll` |
+| **GitHub pay-on-merge** | Link a repo with a signed message, point its webhook at the agent, and label pull requests `bounty:$15`, `bounty:50000` or `bounty:50000 cngn`. On merge, the PR becomes a contribution with a unique reference (`keccak256("github:owner/repo#n")`), so a redelivered webhook cannot pay twice. New GitHub accounts (under `MIN_GITHUB_ACCOUNT_AGE_DAYS`, default 14) and authors who have not [proved their GitHub](#github-merge--payout) are left pending for a human. | `/client/github` |
 | **x402 work claims** | A contributor's own Self-verified agent submits work over HTTP 402 payments ("x402"): it signs the request with `@selfxyz/agent-sdk` and pays a $0.01 USD₮ fee to the agent's PayTo address; the claim lands as **pending** for the client to approve. Self decides who is served (verified, fresh proof, registered contributor) and limits it to 5 claims per human per day; an unsigned or unverified request gets 403. The first claim fee settled on mainnet on 3 Dec 2026 ([tx](https://celoscan.io/tx/0x2e90982090d4b0f75d909cbe3f8cb7f61d2f9011046878555ee06e003208e683)). | `/client/claims`; from the CLI `self-register --as claimer`, `claimer-setup --url <agent>`, `claimer-claim --url <agent>` ([below](#x402-agent-claim)) |
 | **Agent wallet** | The budget: the client's Altana wallet, USD₮ balance, weekly cap, expiry, session key and the 10-contract allowlist. On the website the client creates the wallet with a **passkey** (Face ID, Touch ID or a phone), funds it from their connected wallet and grants the agent a capped session with one passkey prompt; **Change cap**, **Revoke now**, **Withdraw funds** and **Find it with my passkey** (from another browser) are on the same page. Altana's SDK does not accept browser-extension wallets as signers yet, so the passkey is the wallet's admin; the CLI (`altana-setup`, `altana-revoke`) still sets up a wallet on the client's own address with an admin key. | `/client/wallet` |
 | **Overview** | The next thing to do (no wallet yet, nothing to approve, a held payout and why), the budget, and recent work. | `/client` |
-| **Passbook** | A contributor's own payouts and pending work, their Self status and their currency, which they can change for future work with `setMyPayoutToken()`. | `/contributor` |
+| **Passbook** | A contributor's own payouts and pending work, their Self status and their currency, which they can change for future work with `setMyPayoutToken()`. Contributors also prove their GitHub handle here with a signed public gist. | `/contributor` |
 | **Agent CLI** | `register-agent`, `set-agent-uri`, `altana-setup`, `altana-revoke`, `quote-check`, `self-register` (`--as agent` or `--as claimer`), `claimer-setup` (`--url` for a hosted agent), `claimer-claim` (`--url`), `add-contributor`, `create-contribution`, `approve-contribution`, `execute-payout`, `payroll`, `check-session`, `list-pending`, `receipt`, `quote`, `stats`, `github-simulate`. `--json` for machine output. | `cd agent && pnpm cli:mainnet <command>` |
 | **ERC-8004 identity** | Agent #10219. Its registration file (name, services, capabilities, registry address, attribution code) is served by the agent. It was registered as a `data:` URI until the agent had a public URL; `set-agent-uri` then pointed it at https://api.talentify.mrnetwork.tech/.well-known/agent-registration.json ([tx](https://celoscan.io/tx/0xdec2bbdb1e905f984f9b985981be8e3f9021cfb638f97b391170c15f5196ea51)). The same wallet also owns Talentify's own Self Agent ID #250 (made with `self-register --as agent`), so a real person stands behind the agent. | `GET /.well-known/agent-registration.json` |
 
@@ -128,7 +128,7 @@ flowchart LR
   REG -- "isProofFresh at payout" --> SELFREG
 ```
 
-**The chain is the source of truth.** Contributors, contributions, statuses, amounts and payouts all live in `TalentifyRegistry`. The agent's store (`agent/data/store-<chainId>.json`) only holds what enriches a receipt or drives automation: description text (the chain stores its hash), the quote used, payout transaction hashes, linked GitHub repos, which clients accept claims, claim counts per human, cached GitHub signals and serialized Altana sessions. Delete it and every payout can still be verified from `PayoutSettled` events, which the agent re-indexes from `DEPLOYED_AT_BLOCK` in chunks of 10,000 blocks.
+**The chain is the source of truth.** Contributors, contributions, statuses, amounts and payouts all live in `TalentifyRegistry`. The agent's store (`agent/data/store-<chainId>.json`) only holds what enriches a receipt or drives automation: description text (the chain stores its hash), the quote used, payout transaction hashes, linked GitHub repos, which clients accept claims, claim counts per human, cached GitHub signals, GitHub proofs and serialized Altana sessions. Delete it and every payout can still be verified from `PayoutSettled` events, which the agent re-indexes from `DEPLOYED_AT_BLOCK` in chunks of 10,000 blocks.
 
 **One code path, two sets of providers.** Each integration has a mainnet provider and a local twin behind the same interface: `TextileFx` / `LocalTextile`, `AltanaWallet` / `LocalAgentWallet`, and `SelfAgentId` and the ERC-8004 calls pointed at either the real registries or contracts with the same signatures (`contracts/src/mocks/`). `agent/src/config.ts` picks them by chain and refuses to start on a public chain with the local FX or wallet stand-ins.
 
@@ -247,6 +247,7 @@ sequenceDiagram
   G->>A: pull_request closed and merged, signed
   A->>A: check X-Hub-Signature-256, repo linked to a client
   A->>R: author must be an active contributor
+  A->>A: look up the author's GitHub proof
   A->>R: contributionByRef must be empty, else already recorded
   A->>T: preview $15 into the author's currency
   A->>L: account age signal
@@ -255,16 +256,18 @@ sequenceDiagram
   else default
     L-->>A: free GitHub REST profile
   end
-  alt account old enough
+  alt handle proven and account old enough
     A->>R: createContribution and approveContribution
     Note over A,R: the autopilot pays it like any approved work
-  else too new, or the lookup failed
+  else not proven, too new, or the lookup failed
     A->>R: createContribution, left pending
     Note over A,R: a person approves it on /client/contributions
   end
 ```
 
 Without `GITHUB_WEBHOOK_SECRET` the webhook answers 503 on any public chain; locally it accepts unsigned events so `pnpm cli github-simulate` works. A signal lookup never pays or blocks on its own: if it fails, the bounty waits for a person.
+
+**Prove your GitHub.** A handle typed at registration is only a claim, so a bounty pays automatically only to a contributor who has proved it. In the passbook (`/contributor`), the contributor's payout wallet signs `Talentify: my GitHub is @handle, payouts to 0x….` (no gas, nothing moves) and they paste that line and a `Signature: 0x…` line into a public gist on their GitHub account. They paste the gist link back and the agent (`POST /api/github/prove`) reads the gist through GitHub's public API. It checks that the gist is public, that its owner is the registered handle, that it is not a fork and has no revisions by anyone else, that one file holds only those two lines, and that the signature recovers to the contributor's payout address. It then keeps the proof with the owner's GitHub account number: one proof per handle, replaced only by a new proof for the same payout address. A merged PR pays without approval only when its author has that account number, so a renamed or reclaimed login does not inherit the proof. Merged bounties by anyone without a proof are still recorded, but left pending with the reason saved, and the client sees the payout wallet before approving. A payroll row can name `@handle` only for a proven handle. The client's pages show "GitHub ✓" next to proven handles. Each wallet gets a few gist checks an hour, and the agent stops checking gists while a quarter of GitHub's quota is left, so merged bounties can still check their authors; set `GITHUB_TOKEN` on mainnet for GitHub's higher limit.
 
 ### x402 agent claim
 
@@ -460,7 +463,7 @@ pnpm start:mainnet                            # agent API on :8787
 | `ATTRIBUTION_CODE` | The ERC-8021 code on every transaction, issued at hackathon enrolment. |
 | `TEXTILE_API_URL` (`https://api.textilecredit.com/v2`), `TEXTILE_API_KEY` | Textile RFQ. A live key authenticates firm quotes for the Altana wallet; without it the client co-signs at Pay and autopay is off. |
 | `ERC8004_AGENT_ID`, `REPUTATION_FEEDBACK` (on), `ERC8004_SCAN_URL` | The agent ID, whether payout batches add feedback, and the explorer link shown in the app. |
-| `GITHUB_WEBHOOK_SECRET`, `GITHUB_TOKEN`, `MIN_GITHUB_ACCOUNT_AGE_DAYS` (14) | Pay-on-merge. |
+| `GITHUB_WEBHOOK_SECRET`, `GITHUB_TOKEN`, `MIN_GITHUB_ACCOUNT_AGE_DAYS` (14) | Pay-on-merge. Without `GITHUB_TOKEN`, account checks and GitHub proofs share GitHub's 60 requests an hour. |
 | `X402_ENABLED` (on), `X402_FACILITATOR_URL` (`https://api.x402.celo.org`), `X402_API_KEY`, `X402_CLAIM_PRICE` (`10000`, $0.01) | The paid claims endpoint. |
 | `X402_LOOKUP_URL` | A paid profile lookup bought from the client's session. Unset means the free GitHub API. |
 | `CLAIMER_PRIVATE_KEY`, `CLAIMER_SELF_AGENT_ID`, `SELF_AGENT_PRIVATE_KEY`, `SELF_AGENT_ID` | Written by `self-register --as claimer` and `self-register --as agent` (Self-generated agent keys, never printed). |
@@ -480,9 +483,10 @@ pnpm start:mainnet                            # agent API on :8787
 | `GET /api/altana/session-key/:wallet`, `GET /api/altana/passkey/:client`, `POST /api/altana/passkey`, `POST /api/altana/session`, `POST /api/altana/revoked` | Passkey wallets: the agent's derived session key, the passkey backup, handing a granted session to the agent and telling it about a revoke (each `POST` signed by the client) |
 | `POST /api/payouts/:id/execute`, `POST /api/payroll` (up to 25 IDs), `POST /api/payroll/csv` (signed) | Payouts. Anyone may nudge the agent; it only pays approved work inside the session. Optional `takerProofs` when the agent has no Textile key. |
 | `GET /api/receipts/:ref`, `GET /api/ledger` | Receipts by contribution ID or transaction hash, and every paid row |
-| `GET`/`POST /api/github/repos`, `GET /api/signals/:handle`, `POST /webhooks/github` | Pay-on-merge |
+| `GET`/`POST /api/github/repos`, `GET /api/signals/:handle` (the last account check, cached only), `POST /webhooks/github` | Pay-on-merge |
+| `POST /api/github/prove`, `GET /api/github/proof/:address` | Prove your GitHub: check a contributor's signed public gist, and read their proof |
 | `GET /api/claims/:client`, `POST /api/claims/settings`, `POST /x402/claims` | Agent claims |
-| `GET /api/messages`, `GET /.well-known/agent-registration.json` | The exact text a client signs, and the ERC-8004 registration file |
+| `GET /api/messages`, `GET /.well-known/agent-registration.json` | The exact text a client or contributor signs, and the ERC-8004 registration file |
 
 **Checks:**
 

@@ -20,6 +20,8 @@ export interface ContributorDTO {
   selfAgentNumericId: string;
   /** Self human nullifier ("0" when unknown) */
   humanId: string;
+  /** proved the GitHub handle: a public gist on that account, signed by this payout wallet */
+  githubVerified: boolean;
 }
 
 export interface ContributionDTO {
@@ -32,7 +34,22 @@ export interface ContributionDTO {
   descriptionHash: Hex;
   description?: string;
   externalRef: Hex;
-  source?: { kind: "github"; repo: string; number: number; url: string; author: string } | { kind: "claim"; agent: string } | { kind: "csv" };
+  source?:
+    | {
+        kind: "github";
+        repo: string;
+        number: number;
+        url: string;
+        author: string;
+        /** set when the PR merged: whether the contributor it pays had proven the handle */
+        proven?: boolean;
+        /** active contributors registered with the author's handle when the PR merged (set when more than one) */
+        claimants?: number;
+        /** why the agent left it for the client's approval (absent when the agent approved it) */
+        reason?: string;
+      }
+    | { kind: "claim"; agent: string }
+    | { kind: "csv" };
   status: ContributionStatus;
   approver: Hex;
   createdAt: number;

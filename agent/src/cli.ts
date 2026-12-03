@@ -198,9 +198,11 @@ program.command("stats").action(run(async () => {
 program.command("github-simulate").description("Send a signed 'PR merged' webhook to the running agent")
   .requiredOption("--repo <owner/name>").requiredOption("--author <login>").requiredOption("--label <label>", 'e.g. "bounty:$20" or "bounty:50000"')
   .option("--number <n>", "PR number", String(Math.floor(Math.random() * 9000) + 100)).option("--title <t>", "", "Improve docs")
+  .option("--author-id <n>", "the author's GitHub account number (a proven handle pays without approval only when it matches)")
   .action(run(async (o) => {
     const cfg = loadConfig();
-    const payload = JSON.stringify({ action: "closed", repository: { full_name: o.repo }, pull_request: { number: Number(o.number), title: o.title, html_url: `https://github.com/${o.repo}/pull/${o.number}`, merged: true, merged_at: new Date().toISOString(), user: { login: o.author }, labels: [{ name: o.label }] } });
+    const user = { login: o.author, ...(o.authorId ? { id: Number(o.authorId) } : {}) };
+    const payload = JSON.stringify({ action: "closed", repository: { full_name: o.repo }, pull_request: { number: Number(o.number), title: o.title, html_url: `https://github.com/${o.repo}/pull/${o.number}`, merged: true, merged_at: new Date().toISOString(), user, labels: [{ name: o.label }] } });
     const headers: Record<string, string> = { "content-type": "application/json", "x-github-event": "pull_request" };
     if (cfg.github.webhookSecret) headers["x-hub-signature-256"] = signGithubBody(cfg.github.webhookSecret, payload);
     const res = await fetch(`${cfg.publicUrl}/webhooks/github`, { method: "POST", headers, body: payload });

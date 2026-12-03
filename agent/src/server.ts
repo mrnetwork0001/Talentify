@@ -9,7 +9,7 @@ import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
 import { ExactEvmScheme } from "@x402/evm/exact/server";
 import { loadConfig } from "./config.ts";
 import { AgentError, SIGNED_MESSAGES, Talentify, explain } from "./talentify.ts";
-import { verifyGithubSignature, type PullRequestEvent } from "./providers/github.ts";
+import { GITHUB_LOGIN, verifyGithubSignature, type PullRequestEvent } from "./providers/github.ts";
 import type { SelfStatus } from "./providers/identity.ts";
 
 const cfg = loadConfig();
@@ -71,29 +71,33 @@ app.get("/api/config", (c) =>
   }),
 );
 
-/** Exact text a client signs for repo links, claim settings, CSV payroll and Altana sessions. */
+/** Exact text a client signs for repo links, claim settings, CSV payroll and Altana sessions, and a contributor signs to prove their GitHub. */
 app.get("/api/messages", (c) => {
   const q = z.object({
-    type: z.enum(["connectRepo", "claims", "payroll", "altana-session", "altana-revoked", "altana-wallet"]),
-    client: address,
+    type: z.enum(["connectRepo", "claims", "payroll", "altana-session", "altana-revoked", "altana-wallet", "github-proof"]),
+    client: address.optional(),
     repo: z.string().optional(),
     enabled: z.string().optional(),
     csv: z.string().optional(),
     wallet: address.optional(),
     key: address.optional(),
     passkey: passkeyPublicKey.optional(),
+    handle: z.string().transform((h) => h.replace(/^@/, "").trim()).pipe(z.string().regex(GITHUB_LOGIN, "a GitHub username")).optional(),
+    address: address.optional(),
   }).parse(c.req.query());
   const need = <T,>(v: T | undefined, name: string): T => {
     if (v === undefined) throw new AgentError(`${name} is required for ${q.type}`);
     return v;
   };
+  if (q.type === "github-proof") return c.json({ message: SIGNED_MESSAGES.githubProof(need(q.handle, "handle"), need(q.address, "address")) });
+  const client = need(q.client, "client");
   const message =
-    q.type === "connectRepo" ? SIGNED_MESSAGES.connectRepo(q.repo ?? "", q.client)
-    : q.type === "claims" ? SIGNED_MESSAGES.claims(q.enabled === "true", q.client)
-    : q.type === "altana-session" ? SIGNED_MESSAGES.altanaSession(q.client, need(q.wallet, "wallet"), need(q.key, "key"))
-    : q.type === "altana-revoked" ? SIGNED_MESSAGES.altanaRevoked(q.client, need(q.wallet, "wallet"), need(q.key, "key"))
-    : q.type === "altana-wallet" ? SIGNED_MESSAGES.altanaWallet(q.client, need(q.wallet, "wallet"), need(q.passkey, "passkey"))
-    : SIGNED_MESSAGES.payroll(q.client, keccak256(toHex(q.csv ?? "")));
+    q.type === "connectRepo" ? SIGNED_MESSAGES.connectRepo(q.repo ?? "", client)
+    : q.type === "claims" ? SIGNED_MESSAGES.claims(q.enabled === "true", client)
+    : q.type === "altana-session" ? SIGNED_MESSAGES.altanaSession(client, need(q.wallet, "wallet"), need(q.key, "key"))
+    : q.type === "altana-revoked" ? SIGNED_MESSAGES.altanaRevoked(client, need(q.wallet, "wallet"), need(q.key, "key"))
+    : q.type === "altana-wallet" ? SIGNED_MESSAGES.altanaWallet(client, need(q.wallet, "wallet"), need(q.passkey, "passkey"))
+    : SIGNED_MESSAGES.payroll(client, keccak256(toHex(q.csv ?? "")));
   return c.json({ message });
 });
 
@@ -230,7 +234,20 @@ app.post("/api/github/repos", async (c) => {
   const b = await body(c, z.object({ client: address, repo: z.string().min(3).max(140), signature: sig }));
   return c.json(await tf.connectRepo(b.client, b.repo, b.signature as Hex));
 });
-app.get("/api/signals/:handle", async (c) => c.json(await tf.signalFor(c.req.param("handle"), c.req.query("client") as Address | undefined)));
+/** Prove your GitHub: the contributor publishes MESSAGES.githubProof and its signature in a public gist; the agent checks it. */
+app.post("/api/github/prove", async (c) => {
+  const b = await body(c, z.object({ address, gistUrl: z.string().min(1).max(300) }));
+  return c.json(await tf.proveGithub(b.address, b.gistUrl));
+});
+/** { handle, verified, gistUrl?, verifiedAt? } — verifiedAt in ms; handle "" when the wallet registered none. */
+app.get("/api/github/proof/:address", async (c) => c.json(await tf.githubProof(address.parse(c.req.param("address")))));
+/** The agent's last account check for a handle. Cached only: a lookup spends GitHub's quota (or the client's x402 budget). */
+app.get("/api/signals/:handle", (c) => {
+  const handle = c.req.param("handle").replace(/^@/, "");
+  const signal = tf.cachedSignal(handle);
+  if (!signal) throw new AgentError(`No recent check for @${handle}. The agent checks an author when their bounty PR merges.`, 404);
+  return c.json(signal);
+});
 
 app.post("/webhooks/github", async (c) => {
   const raw = await c.req.text();

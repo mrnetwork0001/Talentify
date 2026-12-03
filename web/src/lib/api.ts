@@ -141,6 +141,18 @@ export const usePendingHeld = () =>
 export const useRepos = (client?: string) =>
   useQ({ queryKey: ["repos", client], queryFn: () => api<{ repo: string; connectedAt: number }[]>(`/api/github/repos?client=${client}`), enabled: !!client });
 
+/** A contributor's GitHub proof: a public gist, signed by their payout wallet, on the registered handle's account. */
+export interface GithubProof {
+  handle: string;
+  verified: boolean;
+  gistUrl?: string;
+  /** ms since epoch */
+  verifiedAt?: number;
+}
+
+export const useGithubProof = (address?: string) =>
+  useQ({ queryKey: ["github-proof", address], queryFn: () => api<GithubProof>(`/api/github/proof/${address}`), enabled: !!address, retry: false });
+
 export const useClaims = (client?: string) =>
   useQ({ queryKey: ["claims", client], queryFn: () => api<{ enabled: boolean }>(`/api/claims/${client}`), enabled: !!client });
 

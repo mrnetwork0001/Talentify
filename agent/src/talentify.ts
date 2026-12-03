@@ -41,12 +41,22 @@ import type { SerializedSession } from "@altananetwork/sdk";
 import { ERC_8021_MARKER } from "@celo/attribution-tags";
 import { ANVIL_KEYS, type Config } from "./config.ts";
 import { makeClients, type Clients, type Wallet } from "./chain.ts";
-import { Store, type PasskeyCredentialJson } from "./store.ts";
+import { Store, type GithubProof, type PasskeyCredentialJson } from "./store.ts";
 import { LocalTextile, TextileFx, type FxProvider, type FxQuote, type TxRequest, type TakerProof } from "./providers/fx.ts";
 import { AltanaWallet, LocalAgentWallet, SessionRejected, type AgentWallet } from "./providers/wallet.ts";
 import { SelfAgentId, type SelfStatus } from "./providers/identity.ts";
 import { erc8004Abi, feedbackCall, registerAgent, registrationFile, reputationSummary, setAgentURI } from "./providers/erc8004.ts";
-import { githubSignal, parseBounty, type PullRequestEvent } from "./providers/github.ts";
+import {
+  GITHUB_LOGIN,
+  GistProofError,
+  fetchGist,
+  githubProofMessage,
+  githubSignal,
+  parseBounty,
+  parseGistId,
+  verifyGistProof,
+  type PullRequestEvent,
+} from "./providers/github.ts";
 
 export class AgentError extends Error {
   constructor(message: string, public status = 400, public details?: unknown) {
@@ -95,6 +105,8 @@ const MESSAGES = {
     `Talentify: I revoked the agent's session key ${getAddress(sessionKey)} on Altana wallet ${getAddress(wallet)}.\nClient: ${getAddress(client)}`,
   altanaWallet: (client: string, wallet: string, passkeyPublicKey: Hex) =>
     `Talentify: keep a copy of the public passkey details of my Altana wallet ${getAddress(wallet)}, so I can find it from any browser.\nPasskey: ${keccak256(passkeyPublicKey)}\nClient: ${getAddress(client)}`,
+  /** Signed by the contributor's payout wallet and published in a public gist on their GitHub account. */
+  githubProof: (handle: string, address: string) => githubProofMessage(handle, address),
 };
 export { MESSAGES as SIGNED_MESSAGES };
 
@@ -104,6 +116,8 @@ export class Talentify {
   private inflight = new Set<Hex>();
   private limiter: RateLimiter;
   private failures = new Map<Hex, { count: number; nextAt: number; reason: string }>();
+  /** "Prove your GitHub": when each payout address last asked the agent to check a gist (ms, past hour) */
+  private proveChecks = new Map<Address, number[]>();
   private lastScannedBlock: bigint;
 
   private constructor(
@@ -177,7 +191,15 @@ export class Talentify {
       selfLinked: c.selfLinked,
       selfAgentNumericId: c.selfAgentNumericId.toString(),
       humanId: c.humanId.toString(),
+      githubVerified: !!this.githubProofOf(c.githubHandle, c.payoutAddress),
     };
+  }
+
+  /** The stored gist proof for a handle, only while it names this payout wallet. */
+  private githubProofOf(handle: string, payoutAddress: string): GithubProof | undefined {
+    const h = bareHandle(handle).toLowerCase();
+    const p = h ? this.store.data.githubProofs[h] : undefined;
+    return p && p.address.toLowerCase() === payoutAddress.toLowerCase() ? p : undefined;
   }
 
   async getContributor(key: Hex): Promise<ContributorDTO | undefined> {
@@ -204,9 +226,17 @@ export class Talentify {
     return (await Promise.all(keys.map((k) => this.getContributor(k)))).filter((r): r is ContributorDTO => !!r);
   }
 
+  /** Active contributors registered with a handle: the one who proved it first, then the rest in registration order. */
+  private async githubClaimants(handle: string): Promise<ContributorDTO[]> {
+    const h = bareHandle(handle).toLowerCase();
+    if (!h) return [];
+    const matches = (await this.listContributors()).filter((c) => bareHandle(c.githubHandle).toLowerCase() === h && c.status === "active");
+    return matches.sort((a, b) => Number(b.githubVerified) - Number(a.githubVerified));
+  }
+
+  /** The active contributor registered with a handle; the one who proved it, when several registered the same handle. */
   async contributorByGithub(handle: string): Promise<ContributorDTO | undefined> {
-    const h = handle.toLowerCase();
-    return (await this.listContributors()).find((c) => c.githubHandle.toLowerCase() === h && c.status === "active");
+    return (await this.githubClaimants(handle))[0];
   }
 
   private async rawContributions(): Promise<RawContribution[]> {
@@ -710,7 +740,10 @@ export class Talentify {
       .map(([repo, v]) => ({ repo, connectedAt: v.connectedAt }));
   }
 
-  /** A merged PR with a `bounty:` label becomes an approved contribution; autopilot pays it. */
+  /**
+   * A merged PR with a `bounty:` label becomes a contribution. It is approved (and autopilot pays it) only when the
+   * author proved their GitHub handle and passes the account signal; otherwise it waits for the client's approval.
+   */
   async handlePullRequest(ev: PullRequestEvent) {
     const pr = ev.pull_request;
     if (ev.action !== "closed" || !pr.merged) return { handled: false, reason: "not a merge" };
@@ -719,7 +752,8 @@ export class Talentify {
     if (!link) return { handled: false, reason: `repo ${repo} is not connected to a client` };
     const bounty = parseBounty(pr.labels);
     if (!bounty) return { handled: false, reason: "no bounty label" };
-    const contributor = await this.contributorByGithub(pr.user.login);
+    const claimants = await this.githubClaimants(pr.user.login);
+    const contributor = claimants[0];
     if (!contributor) return { handled: false, reason: `@${pr.user.login} is not a verified Talentify contributor` };
 
     const externalRef = keccak256(toHex(`github:${repo}#${pr.number}`));
@@ -737,23 +771,119 @@ export class Talentify {
     }
 
     const signal = await this.signalFor(pr.user.login, link.client);
+    // The proof names GitHub's account number, which a rename does not change: a login someone else took over is not proven.
+    const proof = this.githubProofOf(contributor.githubHandle, contributor.payoutAddress);
+    const sameAccount = proof?.githubId !== undefined && proof.githubId === pr.user.id;
+    const approve = signal.ok && !!proof && sameAccount;
+    const reasons = [
+      ...(!proof ? ["GitHub handle not proven"] : sameAccount ? [] : ["The PR author is not the GitHub account that proved this handle"]),
+      ...(!proof && claimants.length > 1 ? [`${claimants.length} contributors registered @${bareHandle(contributor.githubHandle)}`] : []),
+      ...(signal.ok ? [] : [signal.reason ?? "GitHub account check failed"]),
+    ];
+    const reason = approve ? undefined : reasons.join("; ");
     const created = await this.createContribution(link.client, contributor, amount, `${pr.title} (${ev.repository.full_name}#${pr.number})`, {
       externalRef,
-      source: { kind: "github", repo: ev.repository.full_name, number: pr.number, url: pr.html_url, author: pr.user.login },
-      approve: signal.ok,
+      source: {
+        kind: "github",
+        repo: ev.repository.full_name,
+        number: pr.number,
+        url: pr.html_url,
+        author: pr.user.login,
+        proven: !!proof,
+        ...(!proof && claimants.length > 1 ? { claimants: claimants.length } : {}),
+        ...(reason ? { reason } : {}),
+      },
+      approve,
     });
-    return { handled: true, id: created.id, approved: signal.ok, amount: amount.toString(), token: token.symbol, signal };
+    return {
+      handled: true,
+      id: created.id,
+      approved: approve,
+      amount: amount.toString(),
+      token: token.symbol,
+      githubVerified: contributor.githubVerified,
+      signal,
+      reason,
+    };
+  }
+
+  /** Whether the contributor at `address` proved their GitHub handle, and where. */
+  async githubProof(address: Address): Promise<{ handle: string; verified: boolean; gistUrl?: string; verifiedAt?: number }> {
+    const me = await this.contributorByAddress(getAddress(address));
+    const handle = bareHandle(me?.githubHandle ?? "");
+    const proof = me && handle ? this.githubProofOf(handle, me.payoutAddress) : undefined;
+    return proof ? { handle, verified: true, gistUrl: proof.gistUrl, verifiedAt: proof.verifiedAt } : { handle, verified: false };
+  }
+
+  /**
+   * Prove your GitHub: the contributor signed MESSAGES.githubProof with their payout wallet and published it, with the
+   * signature, in a public gist on their GitHub account. The agent reads the gist through GitHub's public API.
+   */
+  async proveGithub(address: Address, gistUrl: string): Promise<{ handle: string; verified: true; gistUrl: string }> {
+    const a = getAddress(address);
+    const me = await this.contributorByAddress(a);
+    if (!me) throw new AgentError("That wallet is not a registered contributor", 404);
+    if (me.status !== "active") throw new AgentError("This contributor is not active", 409);
+    const handle = bareHandle(me.githubHandle);
+    if (!handle) throw new AgentError("No GitHub handle is registered for this wallet", 409);
+    if (!GITHUB_LOGIN.test(handle)) throw new AgentError(`The registered handle @${handle} is not a valid GitHub username`, 409);
+
+    // One proof per handle. It stays with its wallet while that wallet is an active contributor registered with the handle.
+    const key = handle.toLowerCase();
+    const prev = this.store.data.githubProofs[key];
+    if (prev && prev.address.toLowerCase() !== a.toLowerCase()) {
+      const holder = await this.contributorByAddress(prev.address);
+      if (holder?.status === "active" && bareHandle(holder.githubHandle).toLowerCase() === key) {
+        throw new AgentError(`@${handle} is already proven for another payout wallet`, 409);
+      }
+    }
+
+    let gistId: string;
+    try {
+      gistId = parseGistId(gistUrl);
+    } catch (e) {
+      throw e instanceof GistProofError ? new AgentError(e.message, e.status) : e;
+    }
+
+    // GitHub's quota is shared with the account checks on merged bounties: each wallet gets a few gist checks.
+    const now = Date.now();
+    const recent = (this.proveChecks.get(a) ?? []).filter((t) => now - t < 3_600_000);
+    const last = recent.at(-1);
+    if (last !== undefined && now - last < PROVE_COOLDOWN_MS) throw new AgentError(`Wait ${Math.ceil((PROVE_COOLDOWN_MS - (now - last)) / 1000)} seconds before checking again`, 429);
+    if (recent.length >= PROVE_CHECKS_PER_HOUR) throw new AgentError(`That is ${PROVE_CHECKS_PER_HOUR} checks for this wallet in the last hour. Try again later.`, 429);
+    this.proveChecks.set(a, [...recent, now]);
+
+    let proof;
+    try {
+      const gist = await fetchGist(gistId, { token: this.cfg.github.token });
+      proof = await verifyGistProof(gist, { handle, address: a, message: MESSAGES.githubProof(handle, a) });
+    } catch (e) {
+      if (e instanceof GistProofError) throw new AgentError(e.message, e.status);
+      throw e;
+    }
+    const latest = this.store.data.githubProofs[key];
+    if (latest && latest !== prev && latest.address.toLowerCase() !== a.toLowerCase()) throw new AgentError(`@${handle} was just proven for another payout wallet`, 409);
+    const record: GithubProof = { handle, address: a, githubId: proof.ownerId, gistId: proof.gistId, gistUrl: proof.gistUrl, verifiedAt: Date.now() };
+    this.store.update((d) => (d.githubProofs[key] = record));
+    return { handle, verified: true, gistUrl: record.gistUrl };
   }
 
   /** Contributor signal (#7): bought over x402 from the client's wallet session when configured. */
   async signalFor(handle: string, client?: Address) {
-    const cached = this.store.data.signals[handle.toLowerCase()];
-    if (cached && Date.now() - cached.checkedAt < 6 * 3_600_000) return cached;
+    const cached = this.cachedSignal(handle);
+    if (cached) return cached;
     const paidFetch =
       this.cfg.x402.lookupUrl && client && this.wallet.fetchPaid ? (url: string) => this.wallet.fetchPaid!(client, url) : undefined;
     const signal = await githubSignal(handle, { minAccountAgeDays: this.cfg.github.minAccountAgeDays, token: this.cfg.github.token, paidFetch, lookupUrl: this.cfg.x402.lookupUrl });
     this.store.update((d) => (d.signals[handle.toLowerCase()] = signal));
     return signal;
+  }
+
+  /** The last signal for a handle while it is fresh: 6 hours, or 5 minutes when the lookup itself failed. */
+  cachedSignal(handle: string) {
+    const cached = this.store.data.signals[handle.toLowerCase()];
+    const ttl = cached?.reason?.startsWith("Signal lookup unavailable") ? 5 * 60_000 : 6 * 3_600_000;
+    return cached && Date.now() - cached.checkedAt < ttl ? cached : undefined;
   }
 
   // ───────────────────────────────────────────────────────── x402 claims from Self-verified agents
@@ -807,6 +937,10 @@ export class Talentify {
         const [who, amt, ...rest] = line.split(",").map((s) => s.trim());
         if (!who || !amt) throw new AgentError(`Row ${i + 1}: expected recipient,amount,description`);
         const contributor = await this.resolveContributor(who);
+        // Anyone can register a handle, so a row pays an @handle only once its owner proved it with their payout wallet.
+        if (who.startsWith("@") && !contributor.githubVerified) {
+          throw new AgentError(`Row ${i + 1}: ${who} has not proven their GitHub, so the agent can't be sure whose wallet that is. Use their payout address or Self ID instead.`);
+        }
         const token = this.token(contributor.payoutToken);
         const amount = amt.startsWith("$") ? await this.usdToLocal(token, Number(amt.slice(1))) : parseUnits(amt.replace(/[_,\s]/g, ""), token.decimals);
         return { contributor, amount, description: rest.join(",") || "Payroll" };
@@ -954,8 +1088,11 @@ export class Talentify {
       repository: { full_name: repo },
       pull_request: { number: 7, title: "Add Bahasa Indonesia translations", html_url: `https://github.com/${repo}/pull/7`, merged: true, merged_at: new Date().toISOString(), user: { login: "demo-putri" }, labels: [{ name: "bounty:$15" }] },
     });
-    log(`GitHub ${repo}#7 merged with bounty:$15 → ${gh.handled ? `contribution ${short(gh.id as Hex)} (${gh.approved ? "approved" : "pending: " + (gh as any).signal?.reason})` : gh.reason}`);
-    if (gh.handled && !gh.approved) await this.approveContribution(gh.id as Hex);
+    log(`GitHub ${repo}#7 merged with bounty:$15 → ${gh.handled ? `contribution ${short(gh.id as Hex)} (${gh.approved ? "approved" : "pending: " + gh.reason})` : gh.reason}`);
+    if (gh.handled && !gh.approved) {
+      await this.approveContribution(gh.id as Hex);
+      log("client approved it (demo handles have no GitHub proof)");
+    }
     if (gh.handled) {
       const p = await this.pay([gh.id as Hex]);
       log(`paid demo-putri in IDRX for the merged PR (${p.txHash})`);
@@ -992,6 +1129,13 @@ function toQuoteDTO(q: FxQuote): QuoteDTO {
     reactor: q.reactor,
   };
 }
+
+/** "Prove your GitHub": time between gist checks for one wallet, and checks per wallet per hour. */
+const PROVE_COOLDOWN_MS = 20_000;
+const PROVE_CHECKS_PER_HOUR = 10;
+
+/** A registered handle without the @ or spaces ("" when none). */
+const bareHandle = (h: string) => h.replace(/^@/, "").trim();
 
 function cleanHandle(h: string) {
   const handle = h.replace(/^@/, "").trim();

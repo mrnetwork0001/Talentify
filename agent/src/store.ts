@@ -24,6 +24,8 @@ export interface StoreData {
   claimLog: Record<string, number[]>;
   /** github handle -> last signal check */
   signals: Record<string, GithubSignal>;
+  /** github handle (lowercase) -> the public gist that ties it to a payout wallet ("Prove your GitHub") */
+  githubProofs: Record<string, GithubProof>;
   /** Altana sessions by client: serialized session JSON + wallet */
   altana: Record<string, AltanaRecord>;
   /** Altana wallet (lowercase) -> epoch of the agent's session key to use for it (bumped after each revoke) */
@@ -56,6 +58,20 @@ export interface AltanaRecord {
   passkey?: PasskeyCredentialJson;
 }
 
+/** A contributor signed "my GitHub is @handle, payouts to 0x…" with their payout wallet and published it in a public gist on that account. */
+export interface GithubProof {
+  /** as registered, without the @ */
+  handle: string;
+  /** the payout wallet that signed the proof */
+  address: Hex;
+  /** GitHub's account number for the gist's owner: a merged PR pays without approval only when its author has this id */
+  githubId?: number;
+  gistId: string;
+  gistUrl: string;
+  /** ms since epoch */
+  verifiedAt: number;
+}
+
 export interface GithubSignal {
   handle: string;
   checkedAt: number;
@@ -77,6 +93,7 @@ const empty = (): StoreData => ({
   claimClients: {},
   claimLog: {},
   signals: {},
+  githubProofs: {},
   altana: {},
   altanaEpochs: {},
   altanaPasskeys: {},

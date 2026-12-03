@@ -181,7 +181,7 @@ export function GithubPage() {
     <ClientGate
       render={(client, cfg) => (
         <>
-          <PageHead kicker="Automate · GitHub" title={<>Pay when the <em className="text-note">PR merges.</em></>} sub="Connect a repo and label pull requests with a bounty. On merge the agent records the work, checks the author, and pays them." />
+          <PageHead kicker="Automate · GitHub" title={<>Pay when the <em className="text-note">PR merges.</em></>} sub="Connect a repo and label pull requests with a bounty. On merge the agent records the work, checks the author, and pays contributors who proved their GitHub." />
           <div className="max-w-2xl"><GithubCard client={client} cfg={cfg} /></div>
         </>
       )}
@@ -385,7 +385,7 @@ function RecentWork({ rows }: { rows: ContributionDTO[] }) {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[15px] font-medium">{r.description ?? "Contribution"}</span>
                   <span className="block truncate text-xs text-muted">
-                    {r.contributor?.githubHandle ? `@${r.contributor.githubHandle}` : r.contributor?.selfAgentId} · {timeAgo(r.createdAt)}
+                    {r.contributor?.githubHandle ? `@${r.contributor.githubHandle}` : r.contributor?.selfAgentId}{r.contributor?.githubVerified ? " · GitHub ✓" : ""} · {timeAgo(r.createdAt)}
                   </span>
                 </span>
                 <span className="num shrink-0 text-[14px] font-semibold">{fmtAmount(r.amount, r.token)}</span>
@@ -1246,7 +1246,7 @@ function NewContribution({ client, cfg }: { client: Address; cfg: AgentConfig })
             <Select label="Verified contributor" value={sel?.key} onChange={(e) => setWho(e.target.value)}>
               {active.map((c) => (
                 <option key={c.key} value={c.key}>
-                  {c.githubHandle ? `@${c.githubHandle}` : c.selfAgentId} · paid in {tokenOf(c.payoutToken)?.symbol}{c.selfLinked ? " · Self ✓" : ""}
+                  {c.githubHandle ? `@${c.githubHandle}` : c.selfAgentId} · paid in {tokenOf(c.payoutToken)?.symbol}{c.githubVerified ? " · GitHub ✓" : ""}{c.selfLinked ? " · Self ✓" : ""}
                 </option>
               ))}
             </Select>
@@ -1281,6 +1281,7 @@ function NewContribution({ client, cfg }: { client: Address; cfg: AgentConfig })
 
 function GithubCard({ client, cfg }: { client: Address; cfg: AgentConfig }) {
   const repos = useRepos(client);
+  const bounties = (useContributions({ client }).data ?? []).filter((r) => r.source?.kind === "github").slice(0, 5);
   const wagmi = useConfig();
   const toast = useToast();
   const [repo, setRepo] = useState("");
@@ -1294,7 +1295,7 @@ function GithubCard({ client, cfg }: { client: Address; cfg: AgentConfig }) {
       const message = await messageFor({ type: "connectRepo", client, repo: full });
       const signature = await signMessage(wagmi, { message });
       await post("/api/github/repos", { client, repo: full, signature });
-      toast.push({ kind: "success", title: `Connected ${full}`, detail: "Merged PRs with a bounty label now pay out automatically" });
+      toast.push({ kind: "success", title: `Connected ${full}`, detail: "Merged bounty PRs from contributors who proved their GitHub now pay out automatically" });
       setRepo("");
       repos.refetch();
     } catch (e) {
@@ -1310,7 +1311,11 @@ function GithubCard({ client, cfg }: { client: Address; cfg: AgentConfig }) {
       <div className="space-y-4 p-5 text-sm">
         <p className="text-muted">
           Label a PR <code className="num bg-ink/[0.06] px-1">bounty:50000</code> (in the contributor's currency) or{" "}
-          <code className="num bg-ink/[0.06] px-1">bounty:$25</code>. When it merges, the agent records the work, checks the author, and pays them.
+          <code className="num bg-ink/[0.06] px-1">bounty:$25</code>. When it merges, the agent records the work and checks the author.
+        </p>
+        <p className="border-l-2 border-note pl-3 text-ink-2">
+          Bounties pay automatically only to contributors who proved their GitHub; others wait for your approval. Contributors prove it from
+          their passbook with a public gist signed by their payout wallet.
         </p>
         {repos.data && repos.data.length > 0 && (
           <ul className="space-y-1 border-y border-ink/15 py-2">
@@ -1321,6 +1326,33 @@ function GithubCard({ client, cfg }: { client: Address; cfg: AgentConfig }) {
               </li>
             ))}
           </ul>
+        )}
+        {bounties.length > 0 && (
+          <div>
+            <div className="label mb-1">Recent bounties</div>
+            <ul className="divide-y divide-ink/10 border-y border-ink/15">
+              {bounties.map((r) => {
+                const src = r.source as GithubSource;
+                return (
+                  <li key={r.id} className="flex items-center gap-3 py-2">
+                    <span className="w-[84px] shrink-0"><StatusBadge status={r.status} /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="num block truncate text-[13px]">
+                        @{r.contributor?.githubHandle || src.author}
+                        {r.contributor?.githubVerified ? " · GitHub ✓" : <span className="text-muted"> · not proven</span>}
+                        {r.status === "pending" && r.contributor && <span className="text-muted"> · pays {shortAddr(r.contributor.payoutAddress)}</span>}
+                      </span>
+                      <a href={src.url} target="_blank" rel="noreferrer" className="label hover:!text-ink">PR {src.repo}#{src.number}</a>
+                    </span>
+                    <span className="num shrink-0 font-semibold">{fmtAmount(r.amount, r.token)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+            {bounties.some((r) => r.status === "pending") && (
+              <Link href="/client/contributions?status=pending" className="mt-2 inline-block text-xs font-semibold underline underline-offset-4">Review pending bounties</Link>
+            )}
+          </div>
         )}
         {isApprover.data === false && <div className="border-l-4 border-amber bg-amber-soft px-3 py-2 text-xs text-ink-2">Set up your agent wallet first: it makes the agent an approver so it can record bounties.</div>}
         <div className="flex gap-2">
@@ -1333,6 +1365,35 @@ function GithubCard({ client, cfg }: { client: Address; cfg: AgentConfig }) {
         </div>
       </div>
     </Card>
+  );
+}
+
+type GithubSource = Extract<NonNullable<ContributionDTO["source"]>, { kind: "github" }>;
+
+/** Why a merged bounty waits for the client (saved when it merged), and whose wallet approving it pays. */
+function GithubPendingNote({ r }: { r: ContributionDTO }) {
+  const src = r.source as GithubSource;
+  const c = r.contributor;
+  const handle = c?.githubHandle || src.author;
+  // Records from before the reason was saved fall back to the contributor's proof today.
+  const wasProven = src.proven ?? !!c?.githubVerified;
+  const reason = src.reason ?? (wasProven ? undefined : "GitHub handle not proven");
+  if (!reason) return null;
+  return (
+    <div className="mt-2 space-y-1 border-l-4 border-ink/25 bg-paper px-2.5 py-1.5 text-xs text-ink-2">
+      <div>Waiting for your approval: {reason}.</div>
+      {c && (
+        <div>
+          Approving pays <Addr value={c.payoutAddress} className="text-ink" /> ({c.selfAgentId})
+          {src.claimants && src.claimants > 1 ? `, the first of ${src.claimants} contributors who registered @${handle}` : ""}.
+        </div>
+      )}
+      {c?.githubVerified ? (
+        !wasProven && <div>@{handle} has since proven their GitHub with this payout wallet.</div>
+      ) : (
+        <div>Anyone can register a handle. Approve only if you know this payout wallet belongs to @{handle}, or ask them to prove their GitHub from their passbook.</div>
+      )}
+    </div>
   );
 }
 
@@ -1401,8 +1462,8 @@ function PayrollCsvCard({ client }: { client: Address }) {
       <CardHeader kicker="Batch" title="Payroll run" />
       <div className="space-y-3 p-5">
         <p className="text-sm text-muted">
-          One line per person: <code className="num">recipient,amount,description</code>. Recipient is <code className="num">@github</code>, an address or a Self ID;
-          amount is in their currency, or <code className="num">$12</code> for US dollars. One Textile quote per currency, one signed transaction for everyone.
+          One line per person: <code className="num">recipient,amount,description</code>. Recipient is <code className="num">@github</code> (only for
+          contributors who proved their GitHub), an address or a Self ID; amount is in their currency, or <code className="num">$12</code> for US dollars. One Textile quote per currency, one signed transaction for everyone.
         </p>
         <textarea
           value={csv}
@@ -1525,7 +1586,7 @@ function ContributionsTable({ rows, loading, cfg, client }: { rows: Contribution
                     <span className="display truncate text-[20px] leading-tight">{r.description ?? <span className="num text-muted">{r.descriptionHash.slice(0, 18)}…</span>}</span>
                   </div>
                   <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                    <span>{r.contributor?.githubHandle ? `@${r.contributor.githubHandle}` : r.contributor?.selfAgentId}{r.contributor?.selfLinked ? " · Self ✓" : ""}</span>
+                    <span>{r.contributor?.githubHandle ? `@${r.contributor.githubHandle}` : r.contributor?.selfAgentId}{r.contributor?.githubVerified ? " · GitHub ✓" : ""}{r.contributor?.selfLinked ? " · Self ✓" : ""}</span>
                     <span>{timeAgo(r.createdAt)}</span>
                     {r.source?.kind === "github" && <a href={r.source.url} target="_blank" rel="noreferrer" className="label hover:!text-ink">PR {r.source.repo}#{r.source.number}</a>}
                     {r.source?.kind === "claim" && <span className="label">x402 agent claim</span>}
@@ -1533,6 +1594,7 @@ function ContributionsTable({ rows, loading, cfg, client }: { rows: Contribution
                     {r.payoutTx && <Link href={`/receipt/${r.id}`} className="font-semibold text-ink underline underline-offset-2">Receipt</Link>}
                   </div>
                   {h && <div className="mt-2 border-l-4 border-amber bg-amber-soft px-2.5 py-1.5 text-xs text-ink-2">Held: {h.reason}</div>}
+                  {r.status === "pending" && r.source?.kind === "github" && <GithubPendingNote r={r} />}
                 </div>
                 <div className="flex flex-col items-end gap-2">
                   <div className="text-right">
