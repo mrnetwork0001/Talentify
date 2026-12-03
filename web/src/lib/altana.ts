@@ -57,6 +57,21 @@ export interface GrantInput {
   usdt: Address;
   attributionCode: string;
   onStep?: (step: string) => void;
+  /** Weekly limits for the payout stablecoins; fetched from the agent when omitted. */
+  tokenLimits?: TokenLimit[];
+}
+
+/** A weekly spend limit for one payout stablecoin. A payout approves the bought stablecoin to the registry, and
+ *  Altana refuses to spend a token the session has no limit for. The USD₮ cap still bounds what can be bought. */
+export interface TokenLimit {
+  token: Address;
+  limit: bigint;
+}
+
+/** The agent's limits for the payout stablecoins at this weekly USD₮ cap (Textile's live price plus headroom). */
+export async function fetchTokenLimits(capUsdt: bigint): Promise<TokenLimit[]> {
+  const rows = await api<{ token: Address; limit: string }[]>(`/api/altana/spend-limits?capUsdt=${capUsdt}`);
+  return rows.map((r) => ({ token: r.token, limit: BigInt(r.limit) }));
 }
 
 export interface GrantQuote {
@@ -288,7 +303,7 @@ class SessionKeyUsedError extends Error {
 
 // ───────────────────────────────────────────────────────── grant, quote, revoke
 
-function grantArgs(s: Sdk, input: GrantInput) {
+function grantArgs(s: Sdk, input: GrantInput, tokenLimits: TokenLimit[]) {
   const { rec, key, capUsdt, days, allowlist, usdt } = input;
   checkKey(key, rec.wallet);
   if (capUsdt <= 0n) throw new Error("Set a weekly cap above $0.");
@@ -302,7 +317,7 @@ function grantArgs(s: Sdk, input: GrantInput) {
     expiry: Math.floor(Date.now() / 1000) + days * 86_400,
     permissions: {
       calls: allowlist.map((to) => ({ to })),
-      spend: [{ token: usdt, limit: capUsdt, period: "week" as const }],
+      spend: [{ token: usdt, limit: capUsdt, period: "week" as const }, ...tokenLimits.map((l) => ({ token: l.token, limit: l.limit, period: "week" as const }))],
     },
   } satisfies ClientGrantSessionOptions;
 }
@@ -320,8 +335,9 @@ async function registrationFloor(s: Sdk, wallet: Address, publicKey: Hex): Promi
 export async function quoteGrant(input: GrantInput): Promise<GrantQuote> {
   const { sdk: s, client } = await altana(input.attributionCode);
   const wallet = input.rec.wallet;
+  const tokenLimits = input.tokenLimits ?? (await fetchTokenLimits(input.capUsdt));
   const [quote, celoHeld, usdtHeld, floor] = await Promise.all([
-    client.quoteGrantSession(grantArgs(s, input)),
+    client.quoteGrantSession(grantArgs(s, input, tokenLimits)),
     reader.getBalance({ address: wallet }),
     reader.readContract({ address: input.usdt, abi: erc20Abi, functionName: "balanceOf", args: [wallet] }),
     registrationFloor(s, wallet, input.key.publicKey).catch(() => 0n),
@@ -374,8 +390,9 @@ const failedReasons = (legs: readonly GrantLeg[]) =>
 export async function grantAgentSession(input: GrantInput): Promise<{ session: unknown; txHash?: Hex }> {
   const step = input.onStep ?? (() => {});
   step("Getting ready");
+  const tokenLimits = input.tokenLimits ?? (await fetchTokenLimits(input.capUsdt));
   const { sdk: s, client } = await altana(input.attributionCode);
-  const args = grantArgs(s, input);
+  const args = grantArgs(s, input, tokenLimits);
   try {
     const granted = await client.grantSession({ ...args, onStatus: (status) => step(GRANT_STEPS[status]) });
     if (granted.status !== "granted") {

@@ -129,7 +129,7 @@ export class Talentify {
     const tokens = corridorTokens(cfg.chainId);
     const fx: FxProvider = cfg.providers.fx === "textile" ? new TextileFx(cfg, usdt) : new LocalTextile(clients, cfg, usdt, cfg.addresses.textileReactor);
     const wallet: AgentWallet =
-      cfg.providers.wallet === "altana" ? new AltanaWallet(clients, cfg, store, usdt.address) : new LocalAgentWallet(clients, cfg, usdt.address);
+      cfg.providers.wallet === "altana" ? new AltanaWallet(clients, cfg, store, usdt.address, tokens.map((t) => t.address as Address)) : new LocalAgentWallet(clients, cfg, usdt.address);
     const self = new SelfAgentId(clients, cfg.addresses.selfRegistry, cfg.local);
     return new Talentify(cfg, clients, store, usdt, tokens, fx, wallet, self);
   }
@@ -866,6 +866,31 @@ export class Talentify {
     await this.send(c, "setPayer", [wallet]);
     await this.send(c, "setApprover", [this.agent.account.address, true]);
     return { client: c.account.address, wallet };
+  }
+
+  /**
+   * Weekly spend limits for the payout stablecoins, sized to a USD₮ cap. A payout batch approves the local stablecoin it
+   * just bought to the registry, and Altana refuses to spend any token the session has no limit for. Each limit is the
+   * cap at Textile's live price with 50% headroom (3x on a reference price when Textile has none). The USD₮ cap still
+   * bounds what can be bought, so these only let the bought amount through.
+   */
+  async sessionSpendLimits(capUsdt: bigint): Promise<{ token: Address; limit: bigint; period: "week" }[]> {
+    const REFERENCE_PER_USD: Record<string, number> = { cNGN: 1_450, IDRX: 18_500, wARS: 1_750, wBRL: 5.6, wMXN: 18.5, wCOP: 3_500 };
+    return Promise.all(
+      this.tokens.map(async (t) => {
+        let perUsdUnits: bigint;
+        let headroom: [bigint, bigint];
+        try {
+          perUsdUnits = (await this.fx.preview({ buyToken: t, sellAmount: 1_000_000n })).buyAmount;
+          headroom = [3n, 2n];
+        } catch {
+          perUsdUnits = parseUnits(String(REFERENCE_PER_USD[t.symbol] ?? 100_000), t.decimals);
+          headroom = [3n, 1n];
+        }
+        const limit = (capUsdt * perUsdUnits * headroom[0]) / (headroom[1] * 1_000_000n) + 1n;
+        return { token: t.address, limit, period: "week" as const };
+      }),
+    );
   }
 
   /** Contracts the agent's session may call: USD₮, the Textile reactor, the payout stablecoins, the registry, ERC-8004 reputation. */

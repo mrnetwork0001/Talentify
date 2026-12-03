@@ -101,6 +101,13 @@ app.get("/api/stats", async (c) => c.json(await tf.stats()));
 
 /** Indicative Textile price for $1 in every corridor, cached for a minute (landing-page rate board). */
 let ratesCache: { at: number; data: unknown } | undefined;
+/** Weekly spend limits a session needs for the payout stablecoins at a given USD₮ cap (see Talentify.sessionSpendLimits). */
+app.get("/api/altana/spend-limits", async (c) => {
+  const cap = z.string().regex(/^\d{1,15}$/).parse(c.req.query("capUsdt") ?? "");
+  const limits = await tf.sessionSpendLimits(BigInt(cap));
+  return c.json(limits.map((l) => ({ token: l.token, limit: l.limit.toString(), period: l.period })));
+});
+
 app.get("/api/rates", async (c) => {
   if (ratesCache && Date.now() - ratesCache.at < 60_000) return c.json(ratesCache.data);
   const data = await Promise.all(

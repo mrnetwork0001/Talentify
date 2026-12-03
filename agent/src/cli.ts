@@ -80,7 +80,7 @@ program.command("altana-setup").description("Client: create/reuse an Altana wall
     if (!(t.wallet instanceof AltanaWallet)) throw new Error("WALLET_PROVIDER is not altana");
     if (!t.cfg.clientKey) throw new Error("CLIENT_PRIVATE_KEY required");
     const r = await t.wallet.setup(t.cfg.clientKey, {
-      capUsdt: parseUnits(o.cap, 6), period: "week", expiresAt: Math.floor(Date.now() / 1000) + Number(o.days) * 86_400, allowlist: t.sessionAllowlist(),
+      capUsdt: parseUnits(o.cap, 6), period: "week", expiresAt: Math.floor(Date.now() / 1000) + Number(o.days) * 86_400, allowlist: t.sessionAllowlist(), tokenLimits: await t.sessionSpendLimits(parseUnits(o.cap, 6)),
     });
     const c = t.clients.makeWallet(t.cfg.clientKey);
     for (const [fn, args] of [["setPayer", [r.wallet]], ["setApprover", [t.agentAddress, true]]] as const) {

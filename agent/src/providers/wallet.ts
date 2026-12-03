@@ -152,13 +152,15 @@ export interface AltanaSetup {
   period: "day" | "week" | "month";
   expiresAt: number;
   allowlist: Address[];
+  /** Weekly limits for the payout stablecoins (Talentify.sessionSpendLimits). */
+  tokenLimits?: { token: Address; limit: bigint; period: "week" }[];
 }
 
 export class AltanaWallet implements AgentWallet {
   readonly name = "altana";
   private client: AltanaClient;
 
-  constructor(private clients: Clients, private cfg: Config, private store: Store, private usdt: Address) {
+  constructor(private clients: Clients, private cfg: Config, private store: Store, private usdt: Address, private payoutTokens: Address[] = []) {
     // Every Altana transaction carries the ERC-8021 tag `altana,<our code>`.
     this.client = createClient({ chains: [CELO], appCode: cfg.attributionCode, agentIdentity: false });
   }
@@ -207,6 +209,10 @@ export class AltanaWallet implements AgentWallet {
     if (!s) reasons.push("No Altana session for this wallet: grant one with your passkey, or change the payer wallet");
     else if (s.expiry <= now) reasons.push("Altana session expired");
     else if (wallet && getAddress(s.walletAddress) !== getAddress(wallet)) reasons.push(`The Altana session is for wallet ${getAddress(s.walletAddress)}, not the payer wallet`);
+    // A payout approves the bought local stablecoin to the registry; Altana refuses tokens the session has no limit for.
+    if (s && this.payoutTokens.length && !this.payoutTokens.every((t) => (s.permissions.spend ?? []).some((p) => p.token?.toLowerCase() === t.toLowerCase()))) {
+      reasons.push("The session has no limit for the payout currencies, so payouts are held. Update it with Change cap (no setup fee).");
+    }
     if (wallet && bal === 0n) reasons.push("Wallet has no USD₮");
     return {
       provider: this.name,
@@ -376,7 +382,7 @@ export class AltanaWallet implements AgentWallet {
       expiry: opts.expiresAt,
       permissions: {
         calls: opts.allowlist.map((to) => ({ to })),
-        spend: [{ token: this.usdt, limit: opts.capUsdt, period: opts.period }],
+        spend: [{ token: this.usdt, limit: opts.capUsdt, period: opts.period }, ...(opts.tokenLimits ?? [])],
       },
     });
     if (granted.status !== "granted") throw new Error(`Altana grant failed: ${granted.legs.map((l) => l.reason).filter(Boolean).join("; ")}`);
