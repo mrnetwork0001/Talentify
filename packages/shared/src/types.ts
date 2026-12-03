@@ -95,6 +95,10 @@ export interface SessionDTO {
   allowlist: Hex[];
   balanceUsdt: string;
   reasons: string[];
+  /** Altana: the wallet of the session the agent holds, even before that wallet is the payer */
+  sessionWallet?: Hex | null;
+  /** Altana: the key epoch of a session granted in the browser (absent for CLI-made sessions) */
+  keyEpoch?: number;
 }
 
 export interface StatsDTO {

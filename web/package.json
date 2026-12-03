@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@altananetwork/sdk": "1.2.0",
     "@talentify/shared": "workspace:^",
     "@tanstack/react-query": "^5.108.4",
     "lucide-react": "^1.84.0",

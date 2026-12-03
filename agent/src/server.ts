@@ -3,6 +3,7 @@ import { Hono, type Context, type MiddlewareHandler } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
 import { getAddress, keccak256, toHex, type Address, type Hex } from "viem";
+import type { SerializedSession } from "@altananetwork/sdk";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import { paymentMiddleware, x402ResourceServer } from "@x402/hono";
 import { ExactEvmScheme } from "@x402/evm/exact/server";
@@ -16,6 +17,7 @@ const tf = await Talentify.create(cfg);
 
 const hex32 = z.string().regex(/^0x[0-9a-fA-F]{64}$/);
 const sig = z.string().regex(/^0x[0-9a-fA-F]+$/);
+const passkeyPublicKey = z.string().regex(/^0x[0-9a-fA-F]{128}$/, "flat P256 public key (x || y)").transform((k) => k as Hex);
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/).transform((a) => getAddress(a));
 
 const app = new Hono<{ Variables: { selfAgent: SelfStatus } }>();
@@ -65,15 +67,32 @@ app.get("/api/config", (c) =>
     x402: { enabled: cfg.x402.enabled, claimPrice: cfg.x402.claimPrice, lookup: !!cfg.x402.lookupUrl },
     github: { webhookUrl: `${cfg.publicUrl}/webhooks/github`, secretConfigured: !!cfg.github.webhookSecret },
     sessionAllowlist: tf.sessionAllowlist(),
+    altana: tf.altanaConfig(),
   }),
 );
 
-/** Exact text a client signs for repo links, claim settings and CSV payroll. */
+/** Exact text a client signs for repo links, claim settings, CSV payroll and Altana sessions. */
 app.get("/api/messages", (c) => {
-  const q = z.object({ type: z.enum(["connectRepo", "claims", "payroll"]), client: address, repo: z.string().optional(), enabled: z.string().optional(), csv: z.string().optional() }).parse(c.req.query());
+  const q = z.object({
+    type: z.enum(["connectRepo", "claims", "payroll", "altana-session", "altana-revoked", "altana-wallet"]),
+    client: address,
+    repo: z.string().optional(),
+    enabled: z.string().optional(),
+    csv: z.string().optional(),
+    wallet: address.optional(),
+    key: address.optional(),
+    passkey: passkeyPublicKey.optional(),
+  }).parse(c.req.query());
+  const need = <T,>(v: T | undefined, name: string): T => {
+    if (v === undefined) throw new AgentError(`${name} is required for ${q.type}`);
+    return v;
+  };
   const message =
     q.type === "connectRepo" ? SIGNED_MESSAGES.connectRepo(q.repo ?? "", q.client)
     : q.type === "claims" ? SIGNED_MESSAGES.claims(q.enabled === "true", q.client)
+    : q.type === "altana-session" ? SIGNED_MESSAGES.altanaSession(q.client, need(q.wallet, "wallet"), need(q.key, "key"))
+    : q.type === "altana-revoked" ? SIGNED_MESSAGES.altanaRevoked(q.client, need(q.wallet, "wallet"), need(q.key, "key"))
+    : q.type === "altana-wallet" ? SIGNED_MESSAGES.altanaWallet(q.client, need(q.wallet, "wallet"), need(q.passkey, "passkey"))
     : SIGNED_MESSAGES.payroll(q.client, keccak256(toHex(q.csv ?? "")));
   return c.json({ message });
 });
@@ -133,6 +152,45 @@ app.get("/api/pending", async (c) => {
 // ───────────────────────────────────────────── wallet, quotes, payouts
 
 app.get("/api/session/:client", async (c) => c.json(await tf.sessionStatus(address.parse(c.req.param("client")) as Address)));
+
+/** Altana passkey wallets: the client grants a session in the browser to a key the agent derives per client and wallet. */
+app.get("/api/altana/session-key/:wallet", (c) => {
+  const q = z.object({ client: address, epoch: z.coerce.number().int().min(0).optional() }).parse(c.req.query());
+  return c.json(tf.altanaSessionKey(q.client, address.parse(c.req.param("wallet")), q.epoch));
+});
+app.get("/api/altana/passkey/:client", (c) => {
+  const q = z.object({ wallet: address.optional() }).parse(c.req.query());
+  const found = tf.altanaPasskey(address.parse(c.req.param("client")), q.wallet);
+  return found ? c.json(found) : c.json({ error: "No passkey wallet saved for this client" }, 404);
+});
+const passkeyCredential = z.object({
+  kind: z.literal("webauthn"),
+  id: z.string().regex(/^[A-Za-z0-9_-]{1,1024}$/, "base64url credential id"),
+  publicKey: passkeyPublicKey,
+  rpId: z.string().min(1).max(253).optional(),
+});
+/** Saved right after the wallet is created, before the client funds it. */
+app.post("/api/altana/passkey", async (c) => {
+  const b = await body(c, z.object({ client: address, wallet: address, passkey: passkeyCredential, signature: sig }));
+  return c.json(await tf.saveAltanaPasskey(b.client, { wallet: b.wallet, passkey: b.passkey, signature: b.signature as Hex }));
+});
+const serializedSession = z.object({
+  walletAddress: address,
+  publicKey: z.string().regex(/^0x04[0-9a-fA-F]{128}$/, "uncompressed secp256k1 public key"),
+  permissions: z.object({
+    calls: z.array(z.object({ to: address.optional(), signature: z.string().min(1).max(200).optional() }).refine((p) => p.to || p.signature, "a call rule needs to or signature")).max(64).optional(),
+    spend: z.array(z.object({ limit: z.string().regex(/^\d+$/), period: z.enum(["minute", "hour", "day", "week", "month", "year"]), token: address.optional() })).max(16).optional(),
+  }),
+  expiry: z.number().int().positive(),
+});
+app.post("/api/altana/session", async (c) => {
+  const b = await body(c, z.object({ client: address, epoch: z.number().int().min(0), session: serializedSession, passkey: passkeyCredential.optional(), signature: sig }));
+  return c.json(await tf.adoptAltanaSession(b.client, { epoch: b.epoch, session: b.session as SerializedSession, passkey: b.passkey, signature: b.signature as Hex }));
+});
+app.post("/api/altana/revoked", async (c) => {
+  const b = await body(c, z.object({ client: address, signature: sig }));
+  return c.json(await tf.forgetAltanaSession(b.client, b.signature as Hex));
+});
 
 app.get("/api/quote", async (c) => {
   const q = z.object({ token: address, amount: z.string().regex(/^\d+$/, "amount in token units") }).parse(c.req.query());

@@ -25,8 +25,35 @@ export interface StoreData {
   /** github handle -> last signal check */
   signals: Record<string, GithubSignal>;
   /** Altana sessions by client: serialized session JSON + wallet */
-  altana: Record<string, { wallet: Hex; session: unknown; grantedAt: number }>;
+  altana: Record<string, AltanaRecord>;
+  /** Altana wallet (lowercase) -> epoch of the agent's session key to use for it (bumped after each revoke) */
+  altanaEpochs: Record<string, number>;
+  /** client -> its latest passkey wallet's public credential, kept after a revoke so a new browser can find the wallet */
+  altanaPasskeys: Record<string, { wallet: Hex; passkey: PasskeyCredentialJson; savedAt: number }>;
+  /** client -> every passkey wallet it saved (wallet lowercase -> public credential): a newer wallet never hides an older one */
+  altanaWallets: Record<string, Record<string, { passkey: PasskeyCredentialJson; savedAt: number }>>;
   agentRegistration?: { agentId: string; txHash: Hex; registry: Hex; agentURI: string };
+}
+
+/** Public WebAuthn credential of a passkey wallet's admin key (no secret in it). */
+export interface PasskeyCredentialJson {
+  kind: "webauthn";
+  /** base64url credential id */
+  id: string;
+  /** flat P256 public key, x || y */
+  publicKey: Hex;
+  rpId?: string;
+}
+
+export interface AltanaRecord {
+  wallet: Hex;
+  session: unknown;
+  grantedAt: number;
+  /** Set for sessions granted in the browser: the agent signs with the key derived for (wallet, epoch).
+   *  Absent on CLI-made sessions, which use the master session key. */
+  keyEpoch?: number;
+  admin?: "privateKey" | "passkey";
+  passkey?: PasskeyCredentialJson;
 }
 
 export interface GithubSignal {
@@ -51,6 +78,9 @@ const empty = (): StoreData => ({
   claimLog: {},
   signals: {},
   altana: {},
+  altanaEpochs: {},
+  altanaPasskeys: {},
+  altanaWallets: {},
 });
 
 export class Store {

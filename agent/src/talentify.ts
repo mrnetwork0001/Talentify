@@ -36,11 +36,12 @@ import {
   type StatsDTO,
   type Token,
 } from "@talentify/shared";
+import type { SerializedSession } from "@altananetwork/sdk";
 import { ANVIL_KEYS, type Config } from "./config.ts";
 import { makeClients, type Clients, type Wallet } from "./chain.ts";
-import { Store } from "./store.ts";
+import { Store, type PasskeyCredentialJson } from "./store.ts";
 import { LocalTextile, TextileFx, type FxProvider, type FxQuote, type TxRequest, type TakerProof } from "./providers/fx.ts";
-import { AltanaWallet, LocalAgentWallet, type AgentWallet } from "./providers/wallet.ts";
+import { AltanaWallet, LocalAgentWallet, SessionRejected, type AgentWallet } from "./providers/wallet.ts";
 import { SelfAgentId, type SelfStatus } from "./providers/identity.ts";
 import { erc8004Abi, feedbackCall, registerAgent, registrationFile, reputationSummary, setAgentURI } from "./providers/erc8004.ts";
 import { githubSignal, parseBounty, type PullRequestEvent } from "./providers/github.ts";
@@ -86,6 +87,12 @@ const MESSAGES = {
   connectRepo: (repo: string, client: string) => `Talentify: pay bounties for GitHub repo ${repo} from client ${getAddress(client)}`,
   claims: (enabled: boolean, client: string) => `Talentify: ${enabled ? "accept" : "stop accepting"} work claims from Self-verified agents for client ${getAddress(client)}`,
   payroll: (client: string, csvHash: Hex) => `Talentify payroll for client ${getAddress(client)}\n${csvHash}`,
+  altanaSession: (client: string, wallet: string, sessionKey: string) =>
+    `Talentify: pay my contributors from Altana wallet ${getAddress(wallet)}, through the agent session key ${getAddress(sessionKey)}.\nClient: ${getAddress(client)}`,
+  altanaRevoked: (client: string, wallet: string, sessionKey: string) =>
+    `Talentify: I revoked the agent's session key ${getAddress(sessionKey)} on Altana wallet ${getAddress(wallet)}.\nClient: ${getAddress(client)}`,
+  altanaWallet: (client: string, wallet: string, passkeyPublicKey: Hex) =>
+    `Talentify: keep a copy of the public passkey details of my Altana wallet ${getAddress(wallet)}, so I can find it from any browser.\nPasskey: ${keccak256(passkeyPublicKey)}\nClient: ${getAddress(client)}`,
 };
 export { MESSAGES as SIGNED_MESSAGES };
 
@@ -377,6 +384,75 @@ export class Talentify {
 
   sessionStatus(client: Address): Promise<SessionDTO> {
     return this.wallet.status(getAddress(client));
+  }
+
+  // ───────────────────────────────────────────────────────── Altana sessions granted in the browser
+
+  private get altana(): AltanaWallet {
+    if (!(this.wallet instanceof AltanaWallet)) throw new AgentError("This agent does not use Altana wallets", 409);
+    if (!this.cfg.sessionKey) throw new AgentError("Agent session key not configured (AGENT_SESSION_PRIVATE_KEY).", 503);
+    return this.wallet;
+  }
+
+  /** Public settings the website needs for Altana (addresses only). */
+  altanaConfig(): { legacySessionKey: Address } | undefined {
+    const key = this.wallet instanceof AltanaWallet ? this.wallet.legacySessionKey() : null;
+    return key ? { legacySessionKey: key } : undefined;
+  }
+
+  private async requireClientSignature(client: Address, message: string, signature: Hex) {
+    const ok = await verifyMessage({ address: client, message, signature }).catch(() => false);
+    if (!ok) throw new AgentError("Signature does not match the client wallet", 401);
+  }
+
+  /** The agent's session key for a client's Altana wallet: the client grants its session to this address. */
+  altanaSessionKey(client: Address, wallet: Address, epoch?: number) {
+    return this.altana.sessionKeyFor(getAddress(client), getAddress(wallet), epoch);
+  }
+
+  /** The client granted the agent a session from its passkey wallet and signed that it wants payouts from it. */
+  async adoptAltanaSession(client: Address, body: { epoch: number; session: SerializedSession; passkey?: PasskeyCredentialJson; signature: Hex }) {
+    const altana = this.altana;
+    const c = getAddress(client);
+    const key = altana.sessionKeyFor(c, body.session.walletAddress, body.epoch);
+    await this.requireClientSignature(c, MESSAGES.altanaSession(c, key.wallet, key.address), body.signature);
+    try {
+      await altana.adopt(c, { epoch: body.epoch, session: body.session, passkey: body.passkey, allowlist: this.sessionAllowlist() });
+    } catch (e) {
+      if (e instanceof SessionRejected) throw new AgentError(e.message, 400);
+      throw e;
+    }
+    return this.sessionStatus(c);
+  }
+
+  /**
+   * The client revoked the agent's session on-chain: stop using it. The next grant uses a new key. The notice names
+   * the key it is about, and the agent checks the wallet no longer holds it.
+   */
+  async forgetAltanaSession(client: Address, signature: Hex) {
+    const altana = this.altana;
+    const c = getAddress(client);
+    const key = altana.storedSessionKey(c);
+    if (!key) throw new AgentError("No Altana session stored for this client", 404);
+    await this.requireClientSignature(c, MESSAGES.altanaRevoked(c, key.wallet, key.address), signature);
+    try {
+      return await altana.forget(c);
+    } catch (e) {
+      if (e instanceof SessionRejected) throw new AgentError(e.message, 409);
+      throw e;
+    }
+  }
+
+  /** The client made a passkey wallet in the browser: keep its public credential before any money goes in. */
+  async saveAltanaPasskey(client: Address, body: { wallet: Address; passkey: PasskeyCredentialJson; signature: Hex }) {
+    const altana = this.altana;
+    const c = getAddress(client);
+    await this.requireClientSignature(c, MESSAGES.altanaWallet(c, body.wallet, body.passkey.publicKey), body.signature);
+    return altana.savePasskey(c, body.wallet, body.passkey);
+  }
+
+  altanaPasskey(client: Address, wallet?: Address) {
+    return this.altana.passkeyOf(getAddress(client), wallet && getAddress(wallet));
   }
 
   // ───────────────────────────────────────────────────────── payouts

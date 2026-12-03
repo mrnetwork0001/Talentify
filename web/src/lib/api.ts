@@ -24,6 +24,8 @@ export interface AgentConfig {
   x402: { enabled: boolean; claimPrice: string; lookup: boolean };
   github: { webhookUrl: string; secretConfigured: boolean };
   sessionAllowlist: Address[];
+  /** The agent's original Altana session key, used by wallets set up before per-wallet keys. */
+  altana?: { legacySessionKey: Address };
 }
 
 export interface SelfStatus {
@@ -43,8 +45,16 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(`Talentify agent unreachable at ${AGENT_URL}`);
   }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error ?? body.reason ?? `Request failed (${res.status})`);
+  if (!res.ok) throw new ApiError(body.error ?? body.reason ?? `Request failed (${res.status})`, res.status);
   return body as T;
+}
+
+/** The agent answered with an error status. */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
 }
 
 export const post = <T>(path: string, data: unknown) => api<T>(path, { method: "POST", body: JSON.stringify(data) });
