@@ -9,13 +9,13 @@ import { Button, cx } from "@/components/ui";
 import { PayoutNote } from "@/components/payout-note";
 import { GuillocheBand, Rosette, Seal, Stamp } from "@/components/ornaments";
 import { CountUp, Reveal, Spotlight, TiltCard, WordRise, useInView, usePrefersReducedMotion } from "@/components/motion";
-import { BuiltOn, OneTransaction, PayoutTriggers, RateBoard } from "./home-sections";
+import { BuiltOn, OnTheRecord, OneTransaction, PayoutTriggers, RateBoard } from "./home-sections";
 
 const CONDITIONS = [
   {
     n: "i",
     title: "The payee is a real, verified person",
-    body: "Every recipient proves who they are with Self. Talentify stores only the resulting ID, never passport data.",
+    body: "Each contributor verifies once with Self, by QR code or in the Self app on their phone. One contributor per human, and the proof is checked again at every payout. Talentify keeps only the Self Agent ID, never passport data.",
     via: "Self Agent ID",
   },
   {
@@ -27,8 +27,8 @@ const CONDITIONS = [
   {
     n: "iii",
     title: "The budget allows it",
-    body: "The agent spends only through a session with a hard cap, a contract allowlist and an expiry. Revocable in one click.",
-    via: "Altana session key",
+    body: "The client's Altana wallet answers only to their passkey. The agent gets a session on it with a weekly USD₮ cap, an allowlist of exactly the contracts a payout touches, and an expiry. One passkey tap revokes it.",
+    via: "Altana passkey wallet",
   },
   {
     n: "iv",
@@ -60,10 +60,11 @@ export function HomeView() {
             </h1>
             <Reveal delay={550}>
               <p className="mt-7 max-w-[34rem] text-[17px] leading-[1.6] text-ink-2">
-                Talentify is an on-chain agent that pays contributors in their own stablecoin — cNGN, IDRX, wARS, wBRL, wMXN or wCOP.
-                It checks the payee is a Self-verified human and the work is approved (or the bounty PR merged), converts USD₮ on
-                Textile FX to <span className="font-semibold text-ink">exactly</span> what's owed, and pays from your Altana wallet in
-                one transaction — under a session you can revoke at any moment.
+                Talentify is an agent on Celo that pays contributors in their own stablecoin: cNGN, IDRX, wARS, wBRL, wMXN or wCOP.
+                You create an Altana wallet here with a passkey (Face ID, Touch ID or your phone), add USD₮ and set a weekly cap.
+                When you approve work, the agent checks the payee is a Self-verified person, converts on Textile FX
+                to <span className="font-semibold text-ink">exactly</span> what's owed and pays in one transaction. Talentify never
+                holds your key, and one passkey tap stops the agent.
               </p>
             </Reveal>
             <Reveal delay={700}>
@@ -73,7 +74,8 @@ export function HomeView() {
               </div>
             </Reveal>
             <Reveal delay={850}>
-              <div className="mt-8 flex items-center gap-6 text-xs text-muted">
+              <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-muted">
+                <span className="flex items-center gap-2"><span className="h-px w-6 bg-ink/40" /> Your passkey, your wallet</span>
                 <span className="flex items-center gap-2"><span className="h-px w-6 bg-ink/40" /> Self-verified recipients</span>
                 <span className="hidden items-center gap-2 sm:flex"><span className="h-px w-6 bg-ink/40" /> No bank details shared</span>
               </div>
@@ -84,19 +86,46 @@ export function HomeView() {
         </div>
       </section>
 
-      <Statement s={s} />
+      <OnTheRecord />
       <PayoutTriggers />
       <Conditions />
       <OneTransaction />
       <div className="mt-24"><RateBoard /></div>
+      <Statement s={s} />
 
       {/* ───────────────── notices */}
       <section id="who" className="mx-auto max-w-[calc(50vw+36rem)] scroll-mt-28 px-5 pt-24">
         <div className="grid gap-10 md:grid-cols-3">
           {[
-            { kicker: "For clients & DAOs", title: "Fund once. Approve work. Done.", href: "/client", cta: "Open the client desk", points: ["Fund an Altana wallet; grant a capped, expiring session", "Approve work, merge bounty PRs or run payroll", "Every payout is one tagged transaction"] },
-            { kicker: "For contributors", title: "Get paid without a bank form.", href: "/contributor", cta: "Verify & get paid", points: ["Verify once with a Self Agent ID", "Pick cNGN, IDRX, wARS, wBRL, wMXN or wCOP", "Get paid the moment your bounty PR merges"] },
-            { kicker: "For everyone", title: "Audit every payout, no login.", href: "/ledger", cta: "Read the ledger", points: ["Each settlement tagged on-chain (ERC-8021)", "Rates, recipients and Self status public", "ERC-8004 reputation from every client"] },
+            {
+              kicker: "For clients & DAOs",
+              title: "Fund once. Approve work. Done.",
+              href: "/client",
+              cta: "Open the client desk",
+              points: [
+                "Create an Altana wallet here with a passkey: Face ID, Touch ID or your phone",
+                "Add USD₮, plus Altana's one-time setup fee in CELO (partly refunded), and set a weekly cap",
+                "Approve work and the agent pays; change the cap, revoke or withdraw at any time",
+              ],
+            },
+            {
+              kicker: "For contributors",
+              title: "Get paid without a bank form.",
+              href: "/contributor",
+              cta: "Verify & get paid",
+              points: [
+                "Verify once with Self: scan a QR code, or open the Self app on your phone",
+                "Pick cNGN, IDRX, wARS, wBRL, wMXN or wCOP",
+                "Cash out to a bank through Noblocks or Ripio, if you want",
+              ],
+            },
+            {
+              kicker: "For everyone",
+              title: "Audit every payout, no login.",
+              href: "/ledger",
+              cta: "Read the ledger",
+              points: ["Every transaction tagged on-chain (ERC-8021)", "Rates, recipients and Self status public", "Each payout adds ERC-8004 feedback for the agent"],
+            },
           ].map((n, i) => (
             <Reveal key={n.href} delay={i * 120}>
               <Notice {...n} />
@@ -116,7 +145,7 @@ export function HomeView() {
             <div className="pointer-events-none absolute inset-3 border border-sun/35" />
             <div className="relative max-w-2xl">
               <div className="label !text-sun">Ready when the work is</div>
-              <h2 className="display mt-3 text-[46px] sm:text-[60px]">Settle your first contribution <em>today.</em></h2>
+              <h2 className="display mt-3 text-[46px] sm:text-[60px]">Pay your first contributor <em>today.</em></h2>
               <div className="mt-8 flex flex-wrap gap-3">
                 <Link href="/client"><Button size="lg" className="btn-shine bg-sun text-ink hover:brightness-105">Start paying</Button></Link>
                 <Link href="/ledger"><Button size="lg" variant="outline" className="!border-sun/60 !text-paper hover:!bg-paper hover:!text-ink">See the ledger</Button></Link>
@@ -152,17 +181,17 @@ function HeroNotes({ items }: { items: ContributionDTO[] }) {
 
       <div className="float-y relative">
         <div className="absolute inset-0 translate-x-5 translate-y-6 rotate-[3.5deg] opacity-90 transition-transform duration-700">
-          <PayoutNote p={back} blank className="aspect-[1.95/1] w-full !bg-brand-2" />
+          <PayoutNote p={back} blank className="aspect-[1.7/1] w-full !bg-brand-2 sm:aspect-[1.95/1]" />
         </div>
         <TiltCard className="relative -rotate-[1.2deg]">
           <div key={front?.id ?? "specimen"} className="note-in">
-            <PayoutNote p={front} live className="aspect-[1.95/1] w-full" />
+            <PayoutNote p={front} live className="aspect-[1.7/1] w-full sm:aspect-[1.95/1]" />
           </div>
         </TiltCard>
       </div>
 
       <div className="mt-10 flex items-center justify-between gap-4 text-xs text-muted">
-        <span className="label">{count ? "Live from chain · hover to hold" : "Specimen"}</span>
+        <span className="label">{count ? "Live from chain · hover to hold" : "Specimen · real notes appear here as payouts settle"}</span>
         {count > 1 && (
           <div className="flex items-center gap-1.5" role="tablist" aria-label="Recent payouts">
             {items.slice(0, 6).map((p, i) => (
@@ -199,15 +228,21 @@ function Statement({ s }: { s?: ReturnType<typeof useStats>["data"] }) {
     ["ERC-8004 reputation entries", s?.reputation.feedbackCount ?? 0, whole],
   ];
   const live = inView && !!s;
+  // nothing settled yet: zero lines read "Nil", the ledger convention, instead of counting up to 0
+  const empty = !!s && s.paidCount === 0;
+  const figure = (v: number, f: (n: number) => string, duration: number) =>
+    !s ? "—" : empty && v === 0 ? <span className="text-muted">Nil</span> : <CountUp value={v} active={live} format={f} duration={duration} />;
 
   return (
-    <section className="border-y border-ink bg-surface">
+    <section id="statement" className="scroll-mt-28 border-y border-ink bg-surface">
       <div ref={ref} className={cx("mx-auto grid max-w-[calc(50vw+36rem)] gap-10 px-5 py-14 md:grid-cols-[1fr_1.4fr]", inView && "is-in")}>
         <Reveal>
           <div className="label">Statement of account</div>
           <h2 className="display mt-2 text-5xl">Every naira, peso and rupiah, <em>accounted for.</em></h2>
           <p className="mt-4 max-w-sm text-sm leading-relaxed text-muted">
-            Totals read straight from the registry contract. Every line below is backed by tagged, public transactions.
+            {empty
+              ? "No payouts have settled on mainnet yet. Each one is added here from the registry, with a public receipt, as it lands."
+              : "Totals read straight from the registry contract. Every line below is backed by tagged, public transactions."}
           </p>
           <Link href="/ledger" className="mt-5 inline-block text-sm font-semibold underline underline-offset-4">Open the ledger</Link>
         </Reveal>
@@ -219,12 +254,12 @@ function Statement({ s }: { s?: ReturnType<typeof useStats>["data"] }) {
               style={{ transitionDelay: `${i * 110}ms` }}
             >
               <span className="transition-transform duration-300 group-hover:translate-x-1">{k}</span>
-              <span className="num text-[17px] font-medium">{s ? <CountUp value={v} active={live} format={f} duration={1300 + i * 120} /> : "—"}</span>
+              <span className="num text-[17px] font-medium">{figure(v, f, 1300 + i * 120)}</span>
             </div>
           ))}
-          <Reveal delay={600} className="rule-double mt-1 flex items-baseline justify-between pt-3">
+          <Reveal delay={600} className="rule-double mt-1 flex items-baseline justify-between gap-4 pt-3">
             <span className="font-semibold">USD₮ converted on Textile FX</span>
-            <span className="num text-[22px] font-semibold">{s ? <CountUp value={usdt} active={live} format={dollars} duration={1800} /> : "—"}</span>
+            <span className="num text-[22px] font-semibold">{figure(usdt, dollars, 1800)}</span>
           </Reveal>
         </div>
       </div>
@@ -301,12 +336,12 @@ function Conditions() {
           })}
         </div>
 
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-ink/15 pt-5">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-ink/15 pt-5 lg:border-t">
           <div className={cx("flex items-center gap-4 transition-opacity duration-500", step === 4 ? "opacity-100" : "opacity-0")}>
             {step === 4 && <Stamp tone="red" rotate={-6} className="thunk text-[15px] !text-rose">Paid</Stamp>}
             <span className="display text-[22px] italic">All four cleared — the payout is released.</span>
           </div>
-          <Button variant="ghost" size="sm" onClick={() => setRun((r) => r + 1)} disabled={step < 4}>
+          <Button variant="ghost" size="sm" className="-ml-3 sm:ml-0" onClick={() => setRun((r) => r + 1)} disabled={step < 4}>
             Run it again
           </Button>
         </div>

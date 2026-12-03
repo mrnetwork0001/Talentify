@@ -7,10 +7,16 @@ const sans = Schibsted_Grotesk({ variable: "--font-schibsted", subsets: ["latin"
 const mono = IBM_Plex_Mono({ variable: "--font-plex-mono", subsets: ["latin"], weight: ["400", "500", "600"] });
 const serif = Instrument_Serif({ variable: "--font-instrument", subsets: ["latin"], weight: "400", style: ["normal", "italic"] });
 
+const title = "Talentify · Pay contributors in their own currency";
+const description =
+  "Pay contributors in their own currency on Celo mainnet. You fund an Altana wallet you control with a passkey; the Talentify agent pays Self-verified people in cNGN, IDRX, wARS, wBRL, wMXN or wCOP for approved work, in one transaction under a weekly cap you can revoke.";
+
 export const metadata: Metadata = {
-  title: "Talentify — Pay verified talent in their own currency",
-  description:
-    "An on-chain agent on Celo that pays Self-verified contributors in their local stablecoin (cNGN, IDRX, wARS, wBRL, wMXN, wCOP) after contribution approval — atomically, under a capped, revocable session.",
+  metadataBase: new URL("https://talentify.mrnetwork.tech"),
+  title,
+  description,
+  openGraph: { title, description, url: "/", siteName: "Talentify", type: "website" },
+  twitter: { card: "summary" },
 };
 
 /** Applies the remembered sidebar state before first paint; the sidebar's collapsed look is pure CSS keyed on it. */

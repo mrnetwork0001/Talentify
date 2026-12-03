@@ -319,12 +319,12 @@ body {
 }
 
 .drawer {
-  transform: translateX(-100%);
+  transform: translateX(100%);
   transition: transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 .drawer[data-open="true"] {
   transform: none;
-  box-shadow: 20px 0 60px rgba(20, 33, 27, 0.35);
+  box-shadow: -20px 0 60px rgba(20, 33, 27, 0.35);
 }
 .drawer-backdrop {
   opacity: 0;

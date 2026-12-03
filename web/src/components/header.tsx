@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { shortAddr } from "@talentify/shared";
 import { chain } from "@/lib/wagmi";
 import { fmtAmount, useAgentConfig, useLedger } from "@/lib/api";
+import { RECORD, agentScanUrl, celoscanAddress, selfIdUrl } from "@/lib/record";
 import { cx } from "./ui";
 import { ConnectButton } from "./connect-modal";
 
@@ -33,7 +34,7 @@ export function Logo() {
 /** Static header shown while the route resolves (prerender-safe: no URL hooks). */
 export function HeaderShell() {
   return (
-    <header className="sticky top-0 z-40 bg-paper/92 backdrop-blur-sm">
+    <header className="sticky top-0 z-40 bg-paper/97 backdrop-blur-sm">
       <div className="mx-auto flex h-[68px] max-w-[calc(75vw+19.25rem)] items-center gap-8 px-5 max-md:h-14 max-md:px-4">
         <Logo />
         <nav className="ml-auto hidden h-9 items-stretch border border-ink md:flex">
@@ -50,10 +51,12 @@ export function HeaderShell() {
 }
 
 const SECTIONS = [
+  { href: "/#record", label: "On the record" },
   { href: "/#triggers", label: "How a payout starts" },
   { href: "/#conditions", label: "Conditions of payment" },
   { href: "/#pipeline", label: "One transaction" },
-  { href: "/#rates", label: "Today's rates" },
+  { href: "/#rates", label: "Rates and cashing out" },
+  { href: "/#statement", label: "Statement of account" },
   { href: "/#built-on", label: "Built on" },
 ];
 
@@ -78,7 +81,7 @@ export function Header() {
   }, [open]);
 
   return (
-    <header className="sticky top-0 z-40 bg-paper/92 backdrop-blur-sm">
+    <header className="sticky top-0 z-40 bg-paper/97 backdrop-blur-sm">
       <div className="mx-auto flex h-[68px] max-w-[calc(75vw+19.25rem)] items-center gap-8 px-5 max-md:h-14 max-md:px-4">
         <Logo />
         {/* index tabs */}
@@ -112,7 +115,7 @@ export function Header() {
       </div>
       <Ticker />
 
-      {/* phone: left drawer */}
+      {/* phone: right drawer, under the burger */}
       <button aria-label="Close menu" tabIndex={-1} data-open={open} onClick={() => setOpen(false)} className="drawer-backdrop fixed inset-0 z-[60] bg-ink/50 md:hidden" />
       <div
         id="site-drawer"
@@ -121,7 +124,7 @@ export function Header() {
         aria-label="Menu"
         data-open={open}
         inert={!open}
-        className="drawer fixed inset-y-0 left-0 z-[61] flex h-dvh w-[min(88vw,320px)] flex-col border-r border-ink bg-surface md:hidden"
+        className="drawer fixed inset-y-0 right-0 z-[61] flex h-dvh w-[min(88vw,320px)] flex-col border-l border-ink bg-surface md:hidden"
       >
         <div className="flex h-14 shrink-0 items-center justify-between border-b border-ink/15 px-4">
           <Logo />
@@ -145,7 +148,6 @@ export function Header() {
           <Link href="/client" onClick={() => setOpen(false)} className="flex h-12 w-full items-center justify-center bg-ink text-[15px] font-semibold text-paper">
             Open the client desk
           </Link>
-          <div className="label mt-3 text-center !text-[10px]">{chain.name}</div>
         </div>
       </div>
     </header>
@@ -156,10 +158,13 @@ export function Header() {
 export function Ticker() {
   const ledger = useLedger();
   const items = ledger.data ?? [];
-  const text =
-    items.length > 0
-      ? items.map((p) => `${fmtAmount(p.amount, p.token)} → ${p.contributor?.githubHandle ? `@${p.contributor.githubHandle}` : p.contributor?.selfAgentId ?? "contributor"} · ${p.description ?? "contribution"}`)
-      : ["Awaiting first settlement", "Verified humans · approved work · local-currency payouts on Celo"];
+  const text = ledger.isError
+    ? ["Ledger unavailable"]
+    : !ledger.data
+      ? ["Reading the ledger"]
+      : items.length > 0
+        ? items.map((p) => `${fmtAmount(p.amount, p.token)} → ${p.contributor?.githubHandle ? `@${p.contributor.githubHandle}` : p.contributor?.selfAgentId ?? "contributor"} · ${p.description ?? "contribution"}`)
+        : ["No payouts settled yet · each one appears here as it lands", "Verified people · approved work · paid in their own currency on Celo"];
   const run = [...text, ...text, ...text];
   return (
     <div className="flex h-7 items-center overflow-hidden border-y border-ink bg-ink text-paper">
@@ -180,8 +185,22 @@ export function Ticker() {
   );
 }
 
+const footLink = "underline decoration-ink/25 underline-offset-2 hover:decoration-ink";
+
+function FootRow({ k, children }: { k: string; children: ReactNode }) {
+  return (
+    <div className="leaders text-xs">
+      <span className="text-muted">{k}</span>
+      <span className="num text-right">{children}</span>
+    </div>
+  );
+}
+
 export function Footer() {
   const cfg = useAgentConfig();
+  const c = cfg.data;
+  const id = c?.erc8004.agentId;
+  const ext = { target: "_blank", rel: "noreferrer", className: footLink } as const;
   return (
     <footer className="mt-28">
       <Microprint className="border-y border-ink/20 py-1 text-ink/40" />
@@ -189,7 +208,8 @@ export function Footer() {
         <div>
           <Logo />
           <p className="mt-3 max-w-xs text-sm text-muted">
-            Verified talent payouts on Celo. Self Agent ID–verified recipients, approved work, local stablecoins via Textile FX from Altana wallets.
+            Pays contributors in their own currency on Celo mainnet. Self-verified recipients, approved work, local stablecoins through
+            Textile FX, paid from the client's own passkey Altana wallet.
           </p>
         </div>
         <div className="space-y-1.5 text-sm">
@@ -200,15 +220,24 @@ export function Footer() {
         </div>
         <div className="space-y-1.5">
           <div className="label mb-2">On-chain</div>
-          {cfg.data ? (
-            <>
-              <div className="leaders text-xs"><span className="text-muted">Network</span><span className="num">{chain.name}</span></div>
-              <div className="leaders text-xs"><span className="text-muted">Registry</span><span className="num">{shortAddr(cfg.data.registry)}</span></div>
-              <div className="leaders text-xs"><span className="text-muted">Agent</span><span className="num">{shortAddr(cfg.data.agent)}</span></div>
-              <div className="leaders text-xs"><span className="text-muted">Tag</span><span className="num">{cfg.data.attributionCode}</span></div>
-            </>
-          ) : (
+          {cfg.isError ? (
             <div className="text-xs text-muted">Agent offline</div>
+          ) : (
+            <>
+              <FootRow k="Network">{chain.name}</FootRow>
+              <FootRow k="Registry">{c ? <a href={celoscanAddress(c.registry)} {...ext}>{shortAddr(c.registry)}</a> : "—"}</FootRow>
+              <FootRow k="Agent">{c?.agent ? <a href={celoscanAddress(c.agent)} {...ext}>{shortAddr(c.agent)}</a> : "—"}</FootRow>
+              <FootRow k="Identity">
+                {c ? (
+                  <>
+                    {id ? <a href={agentScanUrl(c.erc8004.scanUrl, id)} {...ext}>ERC-8004 #{id}</a> : "ERC-8004 —"}
+                    {" · "}
+                    <a href={selfIdUrl(c.addresses.selfRegistry)} {...ext}>Self #{RECORD.selfAgentId}</a>
+                  </>
+                ) : "—"}
+              </FootRow>
+              <FootRow k="Tag">{c?.attributionCode ?? "—"}</FootRow>
+            </>
           )}
         </div>
       </div>

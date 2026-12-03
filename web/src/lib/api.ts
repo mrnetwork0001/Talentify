@@ -99,6 +99,11 @@ export const useContributions = (filter: { client?: string; contributor?: string
 
 export const useLedger = () => useQ({ queryKey: ["ledger"], queryFn: () => api<ContributionDTO[]>("/api/ledger"), ...live });
 
+/** An indicative Textile price for one payout currency; perUsd is null when no maker quotes it. */
+export type Rate = { token: string; symbol: string; country: string; currency: string; prefix: string; perUsd: number | null; provider: string };
+
+export const useRates = () => useQ({ queryKey: ["rates"], queryFn: () => api<Rate[]>("/api/rates"), refetchInterval: 30_000 });
+
 export const useSession = (client?: string) =>
   useQ({ queryKey: ["session", client], queryFn: () => api<SessionDTO>(`/api/session/${client}`), enabled: !!client, ...live });
 
