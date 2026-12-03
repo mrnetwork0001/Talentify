@@ -232,6 +232,66 @@ body {
 }
 .note-in { animation: note-in 0.75s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
+/* ───────────────────────── hero payout notes: one payout's story every 9 s
+   (hero-notes.tsx runs the stack; STORY in payout-note.tsx times the filling in) */
+
+/* the stack: the top note, the note just paid behind it, and the one before that sinking into the blank at the bottom */
+.slot-back { transform: translate(2.2%, 4.2%) rotate(2deg); }
+.slot-gone { opacity: 0; transform: translate(4.2%, 8.4%) rotate(3.6deg); }
+.slot-deep { transform: translate(4.2%, 8.4%) rotate(3.6deg); }
+
+/* opaque within ~35 ms, so it slides over the stack rather than fading through it */
+@keyframes note-arrive {
+  0% { opacity: 0; transform: translate(-4%, -8%) rotate(-4deg); }
+  4% { opacity: 1; }
+  100% { opacity: 1; transform: none; }
+}
+.note-arrive { animation: note-arrive 0.85s cubic-bezier(0.2, 0.75, 0.2, 1) both; }
+/* the first note, written on the server-drawn form in place: only its corridor, serial and amount box are new */
+@keyframes note-print { from { opacity: 0; } }
+.note-print { animation: note-print 0.5s ease-out both; }
+@keyframes note-settle {
+  from { transform: none; }
+  to { transform: translate(2.2%, 4.2%) rotate(2deg); }
+}
+.note-settle { animation: note-settle 0.8s cubic-bezier(0.45, 0, 0.2, 1) both; }
+@keyframes note-sink {
+  from { opacity: 1; transform: translate(2.2%, 4.2%) rotate(2deg); }
+  to { opacity: 0; transform: translate(4.2%, 8.4%) rotate(3.6deg); }
+}
+.note-sink { animation: note-sink 0.8s cubic-bezier(0.45, 0, 0.2, 1) both; }
+
+/* notes under the top one lie in its shadow */
+.note-shade { opacity: 0; }
+.slot-back .note-shade, .slot-gone .note-shade, .note-sink .note-shade { opacity: 0.14; }
+@keyframes shade-in { from { opacity: 0; } to { opacity: 0.14; } }
+.note-settle .note-shade { animation: shade-in 0.8s ease both; }
+/* a note going under takes its writing and stamp with it, so nothing of it shows through the note dealt on top */
+.slot-back .note-face, .slot-gone .note-face, .note-sink .note-face { opacity: 0; }
+@keyframes face-out { to { opacity: 0; } }
+.note-settle .note-face { animation: face-out 0.1s ease-out both; }
+
+/* filling in: payee typed, the conditions ticked, the words written, the stamp pressed */
+@keyframes ch-in { from { opacity: 0; } }
+.ch-in { animation: ch-in 0.12s ease-out both; }
+.ch-ink { animation: ch-in 0.3s ease-out both; }
+@keyframes cond-on { from { opacity: 0.38; } }
+.cond-on { animation: cond-on 0.3s ease-out both; }
+@keyframes tick-in { from { opacity: 0; transform: scale(1.7); } }
+.tick-in { display: inline-block; animation: tick-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+/* ends at the stamp's own opacity: ink, a touch translucent */
+@keyframes stamp-press {
+  0% { opacity: 0; transform: rotate(calc(var(--r, -8deg) - 3deg)) scale(1.15); }
+  45% { opacity: 0.8; }
+  100% { transform: rotate(var(--r, -8deg)) scale(1); }
+}
+.stamp-press { animation: stamp-press 0.34s cubic-bezier(0.3, 0.7, 0.25, 1) both; }
+
+/* off-screen or in a background tab: every animation in the stack holds where it is */
+.story[data-frozen] *,
+.story[data-frozen] *::before,
+.story[data-frozen] *::after { animation-play-state: paused !important; }
+
 /* dotted leaders draw in */
 .leaders-draw::before { transform-origin: left; transform: translateY(-0.28em) scaleX(0); transition: transform 1s cubic-bezier(0.2, 0.7, 0.2, 1); transition-delay: inherit; }
 .is-in .leaders-draw::before, .leaders-draw.is-in::before { transform: translateY(-0.28em) scaleX(1); }
@@ -288,6 +348,10 @@ body {
   .reveal { opacity: 1; transform: none; transition: none; }
   .tilt-inner { transform: none !important; }
   .leaders-draw::before { transform: translateY(-0.28em) !important; }
+  /* hero notes: the component shows one still note; these only guard the end states */
+  .note-arrive, .note-print, .note-settle, .note-sink, .note-settle .note-shade, .note-settle .note-face, .ch-in, .ch-ink, .cond-on, .tick-in, .stamp-press { animation: none !important; }
+  .note-settle { transform: translate(2.2%, 4.2%) rotate(2deg); }
+  .note-settle .note-face, .note-sink { opacity: 0; }
 }
 
 @media print {

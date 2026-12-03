@@ -3,12 +3,11 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { formatUnits } from "viem";
-import type { ContributionDTO } from "@talentify/shared";
-import { tokenOf, useLedger, useStats } from "@/lib/api";
+import { tokenOf, useStats } from "@/lib/api";
 import { Button, cx } from "@/components/ui";
-import { PayoutNote } from "@/components/payout-note";
+import { HeroNotes } from "@/components/hero-notes";
 import { GuillocheBand, Rosette, Seal, Stamp } from "@/components/ornaments";
-import { CountUp, Reveal, Spotlight, TiltCard, WordRise, useInView, usePrefersReducedMotion } from "@/components/motion";
+import { CountUp, Reveal, Spotlight, WordRise, useInView, usePrefersReducedMotion } from "@/components/motion";
 import { BuiltOn, OnTheRecord, OneTransaction, PayoutTriggers, RateBoard } from "./home-sections";
 
 const CONDITIONS = [
@@ -44,7 +43,6 @@ const whole = (n: number) => String(Math.round(n));
 
 export function HomeView() {
   const stats = useStats();
-  const ledger = useLedger();
   const s = stats.data;
 
   return (
@@ -79,7 +77,7 @@ export function HomeView() {
             </Reveal>
           </div>
 
-          <HeroNotes items={ledger.data ?? []} />
+          <HeroNotes />
         </div>
       </section>
 
@@ -151,58 +149,6 @@ export function HomeView() {
           </Spotlight>
         </Reveal>
       </section>
-    </div>
-  );
-}
-
-// ───────────────────────────────────────────── hero notes: tilt, foil, live shuffle
-
-function HeroNotes({ items }: { items: ContributionDTO[] }) {
-  const [idx, setIdx] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const reduced = usePrefersReducedMotion();
-  const count = items.length;
-
-  useEffect(() => {
-    if (count < 2 || paused || reduced) return;
-    const t = setInterval(() => setIdx((i) => (i + 1) % count), 5200);
-    return () => clearInterval(t);
-  }, [count, paused, reduced]);
-
-  const front = count ? items[idx % count] : undefined;
-  const back = count > 1 ? items[(idx + 1) % count] : undefined;
-
-  return (
-    <div className="rise relative mx-auto w-full max-w-[640px] [animation-delay:200ms]" onPointerEnter={() => setPaused(true)} onPointerLeave={() => setPaused(false)}>
-      <Rosette size={620} rings={7} strokeWidth={0.4} className="spin-slow pointer-events-none absolute -right-28 -top-24 -z-10 text-note opacity-[0.09]" />
-
-      <div className="float-y relative">
-        <div className="absolute inset-0 translate-x-5 translate-y-6 rotate-[3.5deg] opacity-90 transition-transform duration-700">
-          <PayoutNote p={back} blank className="aspect-[1.7/1] w-full !bg-brand-2 sm:aspect-[1.95/1]" />
-        </div>
-        <TiltCard className="relative -rotate-[1.2deg]">
-          <div key={front?.id ?? "specimen"} className="note-in">
-            <PayoutNote p={front} live className="aspect-[1.7/1] w-full sm:aspect-[1.95/1]" />
-          </div>
-        </TiltCard>
-      </div>
-
-      <div className="mt-10 flex items-center justify-between gap-4 text-xs text-muted">
-        <span className="label">{count ? "Live from chain · hover to hold" : "Specimen · real notes appear here as payouts settle"}</span>
-        {count > 1 && (
-          <div className="flex items-center gap-1.5" role="tablist" aria-label="Recent payouts">
-            {items.slice(0, 6).map((p, i) => (
-              <button
-                key={p.id}
-                aria-label={`Show payout ${i + 1}`}
-                onClick={() => setIdx(i)}
-                className={cx("h-1.5 transition-all duration-500", i === idx % count ? "w-6 bg-ink" : "w-1.5 bg-ink/25 hover:bg-ink/50")}
-              />
-            ))}
-          </div>
-        )}
-        {front && <Link href={`/receipt/${front.id}`} className="font-semibold text-ink underline underline-offset-4">View receipt</Link>}
-      </div>
     </div>
   );
 }
