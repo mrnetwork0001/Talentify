@@ -1,0 +1,13 @@
+# Talentify website runtime image. It packages a Next.js standalone build made beforehand (pure JavaScript),
+# so the image needs no install or build step and can be built for any CPU cheaply:
+#   cd web && AGENT_ORIGIN=http://talentify-agent:8787 NEXT_PUBLIC_PASSKEY_RP_ID=talentify.mrnetwork.tech pnpm exec next build
+#   docker build --platform linux/amd64 -f ../Dockerfile.web -t talentify-web .
+# scripts/deploy-vps.sh does both. AGENT_ORIGIN and NEXT_PUBLIC_* are read at build time.
+FROM node:22-slim
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
+COPY .next/standalone ./
+COPY .next/static ./web/.next/static
+COPY public ./web/public
+EXPOSE 3000
+CMD ["node", "web/server.js"]
