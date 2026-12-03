@@ -20,7 +20,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { shortAddr } from "@talentify/shared";
-import { useContributions, useHydrated, useMe, usePendingHeld, useSession } from "@/lib/api";
+import { useContributions, useHydrated, usePendingHeld, useSession } from "@/lib/api";
 import { chain } from "@/lib/wagmi";
 import { ConnectButton, ConnectModal } from "./connect-modal";
 import { Ticker } from "./header";
@@ -66,13 +66,13 @@ export function useNavCounts(): Record<string, Count> {
   const rows = useContributions({ client: address }, !!address).data ?? [];
   const held = usePendingHeld().data?.held ?? {};
   const session = useSession(address).data;
-  // A contributor who has never set up a client wallet is not asked to: the budget badge is for clients.
-  const contributorOnly = !!useMe(address).data && !session?.wallet && rows.length === 0;
+  // The budget badge is for clients: only a wallet that already has a payer wallet, or has recorded work as a client, is nudged.
+  const isClient = !!session?.wallet || rows.length > 0;
   const pending = rows.filter((r) => r.status === "pending").length;
   const stuck = rows.filter((r) => held[r.id]).length;
   return {
     contributions: { waiting: pending, urgent: stuck, note: [pending && `${pending} to approve`, stuck && `${stuck} held`].filter(Boolean).join(" · ") },
-    wallet: address && session && !session.active && !contributorOnly ? { urgent: 1, note: session.wallet ? "session inactive" : "not set up" } : {},
+    wallet: address && session && !session.active && isClient ? { urgent: 1, note: session.wallet ? "session inactive" : "not set up" } : {},
   };
 }
 
