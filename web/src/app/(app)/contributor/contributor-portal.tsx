@@ -8,7 +8,7 @@ import { fmtUsdt, shortAddr, talentifyRegistryAbi, type ContributorDTO } from "@
 import { useQueryClient } from "@tanstack/react-query";
 import { fmtAmount, tokenOf, useAgentConfig, useContributions, useMe, useSelf, type AgentConfig } from "@/lib/api";
 import { useTx } from "@/lib/tx";
-import { clearSelfSession, savedSelfSession, startSelfSession, useSelfAgent, useSelfStage, type SelfSession } from "@/lib/self-linked";
+import { clearSelfSession, savedSelfSession, selfRegistryAbi, startSelfSession, useSelfAgent, useSelfStage, type SelfSession } from "@/lib/self-linked";
 import { ConnectButton } from "@/components/header";
 import { useToast } from "@/components/toast";
 import { Addr, Button, Card, CardHeader, Empty, Input, Select, StatusBadge, cx, timeAgo } from "@/components/ui";
@@ -220,7 +220,11 @@ function Verify({ address, cfg }: { address: Address; cfg: AgentConfig }) {
 function Profile({ me, cfg }: { me: ContributorDTO; cfg: AgentConfig }) {
   const rows = useContributions({ contributor: me.payoutAddress }).data ?? [];
   const token = tokenOf(me.payoutToken);
-  const self = useSelf(me.selfLinked ? me.payoutAddress : undefined);
+  // Linked agents are keyed by a Self-generated agent key, not the payout wallet: check freshness by agent number.
+  const agentNo = me.selfLinked && BigInt(me.selfAgentNumericId || "0") > 0n ? BigInt(me.selfAgentNumericId) : undefined;
+  const byNo = useReadContract({ address: cfg.addresses.selfRegistry, abi: selfRegistryAbi, functionName: "isProofFresh", args: agentNo ? [agentNo] : undefined, query: { enabled: !!agentNo, refetchInterval: 30000 } });
+  const byAddr = useSelf(me.selfLinked && !agentNo ? me.payoutAddress : undefined);
+  const proofFresh: boolean | undefined = agentNo ? (byNo.data as boolean | undefined) : byAddr.data?.fresh;
   const bal = useReadContract({ address: me.payoutToken, abi: erc20Abi, functionName: "balanceOf", args: [me.payoutAddress], query: { refetchInterval: 4000 } });
   const { run, busy } = useTx(cfg.attributionCode);
   const [pick, setPick] = useState(me.payoutToken as string);
@@ -245,7 +249,7 @@ function Profile({ me, cfg }: { me: ContributorDTO; cfg: AgentConfig }) {
               <h1 className="display mt-1 truncate text-[48px] italic leading-none">{me.githubHandle ? `@${me.githubHandle}` : "Verified contributor"}</h1>
               <div className="num mt-2 text-[12.5px] text-paper/60">
                 {me.selfAgentId}
-                {me.selfLinked && self.data && <> · proof {self.data.fresh ? "fresh" : "expired"}</>} · since {new Date(me.verifiedAt * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
+                {me.selfLinked && proofFresh !== undefined && <> · proof {proofFresh ? "fresh" : "expired"}</>} · since {new Date(me.verifiedAt * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
               </div>
             </div>
             <div className="border border-sun/50 bg-ink/25 px-5 py-3 text-right">
