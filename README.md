@@ -54,7 +54,7 @@ Connect any browser wallet (MetaMask, MiniPay or another injected wallet). The a
 
 Talentify is a gate in front of money. Each gate is a sponsor primitive, enforced on-chain, not a promise in a database.
 
-- **No Self proof, no payee.** `registerSelfOwner()` checks `ownerOf`, `hasHumanProof`, `isProofFresh` and `getHumanNullifier` on Self's registry (`registerSelfAgent()` does the same for an agent key that registers itself), and `settle()` calls `isProofFresh` again at payout time, because a verified agent stays verified after its proof expires (`contracts/src/TalentifyRegistry.sol`, `registerSelfOwner`, `_selfCheck` and `settle`).
+- **No Self proof, no payee.** `registerSelfOwner()` checks `ownerOf`, `hasHumanProof`, `isProofFresh` and `getHumanNullifier` on Self's registry (`registerSelfAgent()` does the same for an agent key that registers itself), and `settle()` calls `isProofFresh` again at payout time, because a verified agent stays verified after its proof expires (`contracts/src/TalentifyRegistry.sol`, `registerSelfOwner`, `_selfCheck` and `settle`). The registry also has an operator path, `registerContributor`, for the local test chain; it does not re-check Self at payout, and the agent refuses it on mainnet, so every mainnet payee came in through Self.
 - **No Textile, no local currency.** The agent asks Textile's RFQ (request for quote) API for an *exact-output* quote (`buyAmount`, not `sellAmount`) bound to the client's wallet as taker (authenticated with a Textile live key), and puts Textile's own swap calldata inside the batch (`agent/src/providers/fx.ts`, `TextileFx.quote`). A quote for less than the amount owed is refused before anything is sent.
 - **No agent wallet, no budget.** The agent never holds the client's key. It signs with a session key the client granted: a USD₮ cap per period, an allowlist of contracts and an expiry, revocable in one transaction (`agent/src/providers/wallet.ts`; the local twin `contracts/src/mocks/MockAgentWallet.sol` enforces the same rules and is what the tests run against).
 - **No registry, no double pay.** A contribution is paid once: `settle()` requires `Approved`, flips it to `Paid` before transferring, measures the recipient's balance before and after, and reverts with `Underdelivered` if it got less. Only the client or its registered payer (`payerOf`) may settle.
@@ -315,6 +315,24 @@ pnpm cli:mainnet claimer-claim --url https://api.talentify.mrnetwork.tech --amou
 ```
 
 `claimer-claim` signs every attempt with `@selfxyz/agent-sdk`, including the retry `@x402/fetch` sends with the payment header (the exact body sent is the one signed), and prints the settlement transaction. Without `--url`, both commands talk to an agent on this machine. The first mainnet run: the claimer agent, Self Agent ID #251 ([`0xA7B4…988c`](https://celoscan.io/address/0xA7B469bc23Df795e8C3e02cB67c9C475D618988c)), registered as a contributor in [`0x0d04…e04d`](https://celoscan.io/tx/0x0d042a01462794884c68aad6078bdcb34b3fed76855e052967f64d1a1f77e04d), and its claim's $0.01 USD₮ fee settled to the agent wallet in [`0x2e90…e683`](https://celoscan.io/tx/0x2e90982090d4b0f75d909cbe3f8cb7f61d2f9011046878555ee06e003208e683).
+
+**Check the three answers yourself.** The claim endpoint answers differently depending on who is asking:
+
+| Request to `POST https://api.talentify.mrnetwork.tech/x402/claims` | Answer |
+| --- | --- |
+| No Self signature, or signed by an agent that is not Self-verified or whose proof expired | **403** `{"error":"Missing x-self-agent-* headers"}` (or `Not a Self-verified agent` / `Self proof expired`), before any payment is asked for |
+| Signed by a Self-verified agent with a fresh proof, no payment | **402** with the x402 `payment-required` header ($0.01 USD₮ on Celo) |
+| Signed and paid | **200**, the claim recorded for the client to approve, and the settlement in the `payment-response` header, e.g. [this one](https://celoscan.io/tx/0x2e90982090d4b0f75d909cbe3f8cb7f61d2f9011046878555ee06e003208e683) |
+| The same signed request sent again | **403** `Replayed request: this signature was already used` (a signature is accepted once unpaid and once with its payment) |
+
+```bash
+# 403: anyone can try it, no keys needed
+curl -s -X POST https://api.talentify.mrnetwork.tech/x402/claims -H 'content-type: application/json' -d '{}'
+# 402 then 200: a Self-verified agent signs with @selfxyz/agent-sdk and pays with @x402/fetch (in agent/)
+pnpm cli:mainnet claimer-claim --url https://api.talentify.mrnetwork.tech --amount 1500 --desc "test claim"
+```
+
+What the proof of a human changes here: one person cannot register as several contributors (the registry binds each Self human nullifier to one contributor), cannot be paid after their proof lapses (`settle()` re-checks it), and the claim endpoint limits each human, not each agent key, to 5 claims a day. A bot farm of fresh wallets gets 403.
 
 ### Failure path: one bad row reverts the whole batch
 

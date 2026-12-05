@@ -281,6 +281,8 @@ const requireSelfAgent: MiddlewareHandler<{ Variables: { selfAgent: SelfStatus }
     method: c.req.method,
     url: c.req.url,
     body: raw || undefined,
+    // x402 clients may resend the same signed request with the payment attached: that retry is its own attempt
+    paid: !!(c.req.header("payment-signature") || c.req.header("x-payment")),
   });
   if (!v.ok) return c.json({ error: v.error, selfAgentId: "required: sign with @selfxyz/agent-sdk" }, 403);
   c.set("selfAgent", v.status);

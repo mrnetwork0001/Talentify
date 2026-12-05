@@ -348,6 +348,9 @@ export class Talentify {
 
   /** Verifier path (CLI): register someone whose identity the operator checked out-of-band. */
   async addContributor(selfAgentId: string, address: Address, token: Token, githubHandle = "") {
+    // On a public chain every payee comes in through Self (registerSelfOwner / registerSelfAgent), so settle() re-checks
+    // their proof at each payout. This operator path skips that check, so it is for the local chain only.
+    if (!this.cfg.local) throw new AgentError("On mainnet contributors register with Self Agent ID; the operator path is local-only", 403);
     const handle = cleanHandle(githubHandle);
     const humanId = BigInt(keccak256(toHex(`verifier:${selfAgentId}`)));
     const { hash } = await this.send(this.agent, "registerContributor", [selfAgentId, getAddress(address), token.address, handle, humanId]);

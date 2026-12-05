@@ -27,6 +27,8 @@ export interface SelfStatus {
  */
 export class SelfAgentId {
   readonly name: string;
+  /** Signatures of accepted Self-signed requests, with when they were first seen (replay protection). */
+  private seenSignatures = new Map<string, number>();
   constructor(private clients: Clients, private registry: Address, private local: boolean) {
     this.name = local ? "self-agent-id-local" : "self-agent-id";
   }
@@ -57,13 +59,21 @@ export class SelfAgentId {
    * Verify a request signed by a Self agent (x-self-agent-* headers), using the SDK's own signing message.
    * Returns the agent's on-chain status; the caller decides whether to serve, pay or limit it.
    */
-  async verifyRequest(req: { address?: string; signature?: string; timestamp?: string; method: string; url: string; body?: string }) {
+  async verifyRequest(req: { address?: string; signature?: string; timestamp?: string; method: string; url: string; body?: string; paid?: boolean }) {
     if (!req.address || !req.signature || !req.timestamp) return { ok: false as const, error: "Missing x-self-agent-* headers" };
     const age = Date.now() - Number(req.timestamp);
     if (!Number.isFinite(age) || age > 5 * 60_000 || age < -60_000) return { ok: false as const, error: "Stale or future timestamp" };
     const message = computeSigningMessage(req.timestamp, req.method, req.url, req.body) as Hex;
     const signer = await recoverMessageAddress({ message: { raw: message }, signature: req.signature as Hex });
     if (signer.toLowerCase() !== req.address.toLowerCase()) return { ok: false as const, error: "Signature does not match agent address" };
+    // Replay protection: a signed request is accepted once (once unpaid and once with its x402 payment, since x402
+    // clients may resend the same signed request with the payment attached; a payment itself settles only once).
+    // Signatures are kept for the timestamp window, after which the timestamp check above refuses them anyway.
+    const now = Date.now();
+    for (const [sig, at] of this.seenSignatures) if (now - at > 6 * 60_000) this.seenSignatures.delete(sig);
+    const sigKey = `${req.signature.toLowerCase()}:${req.paid ? "paid" : "unpaid"}`;
+    if (this.seenSignatures.has(sigKey)) return { ok: false as const, error: "Replayed request: this signature was already used" };
+    this.seenSignatures.set(sigKey, now);
     const status = await this.status(signer);
     if (!status.verified) return { ok: false as const, error: "Not a Self-verified agent", status };
     if (!status.fresh) return { ok: false as const, error: "Self proof expired", status };

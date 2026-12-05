@@ -331,7 +331,12 @@ contract TalentifyRegistryTest is Test {
         bytes32 id = _approved(bolaKey, 1_000e18);
         self.expireProof(1);
         MockAgentWallet.Call[] memory calls = _payoutCalls(id, address(wars), 1_000e18, 1 * USD, false);
-        vm.expectRevert();
+        // settle() is call 3 of the batch; it must fail for exactly this reason
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                MockAgentWallet.CallFailed.selector, 3, abi.encodeWithSelector(TalentifyRegistry.SelfProofStale.selector)
+            )
+        );
         vm.prank(agent);
         wallet.execute(calls);
     }
