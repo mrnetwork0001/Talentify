@@ -44,7 +44,7 @@ export function ReceiptView({ id }: { id: string }) {
           <div className="label mt-1">{token?.symbol} · {token?.country}</div>
           <div className="display mt-2 text-[19px] italic text-ink-2">{token ? amountInWords(Number(formatUnits(BigInt(d.amount), token.decimals)), token.currency) : ""}</div>
           <div className="mt-2 text-xs text-muted">{when.toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" })}</div>
-          <Stamp tone="green" rotate={-9} animate className="absolute -right-2 top-14 bg-surface/0 px-3 py-1 text-[22px]">
+          <Stamp tone="green" rotate={-9} animate className="absolute right-0 top-0 bg-surface/0 px-3 py-1 text-[18px] sm:-right-2 sm:top-14 sm:text-[22px]">
             Paid
           </Stamp>
         </div>
@@ -105,7 +105,7 @@ export function ReceiptView({ id }: { id: string }) {
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="grid grid-cols-[120px_1fr] gap-4 border-t border-ink/15 pt-4">
+    <section className="grid grid-cols-1 gap-2 border-t border-ink/15 pt-4 sm:grid-cols-[120px_1fr] sm:gap-4">
       <div className="label pt-1">{title}</div>
       <div className="min-w-0 space-y-1.5">{children}</div>
     </section>
@@ -115,8 +115,8 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 function Line({ k, v }: { k: string; v: React.ReactNode }) {
   return (
     <div className="leaders">
-      <span className="text-ink-2">{k}</span>
-      <span>{v}</span>
+      <span className="max-w-[55%] text-ink-2">{k}</span>
+      <span className="min-w-0 text-right [overflow-wrap:anywhere]">{v}</span>
     </div>
   );
 }

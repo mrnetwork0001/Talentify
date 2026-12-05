@@ -25,7 +25,7 @@ const app = new Hono<{ Variables: { selfAgent: SelfStatus } }>();
 app.use("*", cors({ origin: (o) => o ?? "*", allowMethods: ["GET", "POST"], allowHeaders: ["content-type", "x-self-agent-address", "x-self-agent-signature", "x-self-agent-timestamp", "payment-signature", "x-payment"], exposeHeaders: ["payment-required", "payment-response"] }));
 
 const hits = new Map<string, number[]>();
-app.use("/api/*", async (c, next) => {
+const rateLimit: MiddlewareHandler = async (c, next) => {
   const ip = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
   const now = Date.now();
   const list = (hits.get(ip) ?? []).filter((t) => now - t < 60_000);
@@ -33,7 +33,9 @@ app.use("/api/*", async (c, next) => {
   list.push(now);
   hits.set(ip, list);
   await next();
-});
+};
+app.use("/api/*", rateLimit);
+app.use("/x402/*", rateLimit); // the claim endpoint reads Self's registry per request: same per-IP limit
 
 app.onError((e, c) => {
   if (e instanceof z.ZodError) return c.json({ error: e.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ") }, 400);
@@ -204,8 +206,15 @@ app.post("/api/altana/revoked", async (c) => {
 });
 
 app.get("/api/quote", async (c) => {
-  const q = z.object({ token: address, amount: z.string().regex(/^\d+$/, "amount in token units") }).parse(c.req.query());
-  return c.json(await tf.quote(tf.token(q.token), BigInt(q.amount)));
+  const q = z.object({ token: address, amount: z.string().regex(/^[1-9]\d{0,59}$/, "amount in token units, above zero") }).parse(c.req.query());
+  try {
+    return c.json(await tf.quote(tf.token(q.token), BigInt(q.amount)));
+  } catch (e) {
+    if (e instanceof AgentError) throw e;
+    // Textile turning a quote down is an answer, not a server fault: bad input is 400, no maker for the size is 409
+    const msg = e instanceof Error ? e.message : String(e);
+    throw new AgentError(msg, / 400: /.test(msg) ? 400 : /has no .* quote/.test(msg) ? 409 : 502);
+  }
 });
 
 /** Anyone may nudge the agent; it only ever pays approved work, within the client's wallet session. */
@@ -282,7 +291,7 @@ const requireSelfAgent: MiddlewareHandler<{ Variables: { selfAgent: SelfStatus }
     url: c.req.url,
     body: raw || undefined,
     // x402 clients may resend the same signed request with the payment attached: that retry is its own attempt
-    paid: !!(c.req.header("payment-signature") || c.req.header("x-payment")),
+    paid: cfg.x402.enabled && !!tf.agentAddress && !!(c.req.header("payment-signature") || c.req.header("x-payment")),
   });
   if (!v.ok) return c.json({ error: v.error, selfAgentId: "required: sign with @selfxyz/agent-sdk" }, 403);
   c.set("selfAgent", v.status);

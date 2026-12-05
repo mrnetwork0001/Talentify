@@ -12,3 +12,5 @@ contracts/cache
 contracts/broadcast/*/31337
 agent/data
 *.tsbuildinfo
+.claude/
+.agents/

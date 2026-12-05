@@ -20,7 +20,7 @@ export function Card({ children, className, ...rest }: { children: ReactNode; cl
 /** Section head: mono kicker, serif title, double rule beneath. */
 export function CardHeader({ title, kicker, right }: { title: ReactNode; kicker?: ReactNode; right?: ReactNode }) {
   return (
-    <div className="flex items-end justify-between gap-4 border-b-[3px] border-double border-ink/70 px-5 pb-3 pt-4">
+    <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 border-b-[3px] border-double border-ink/70 px-5 pb-3 pt-4">
       <div className="min-w-0">
         {kicker && <div className="label mb-1">{kicker}</div>}
         <h2 className="display text-[26px] leading-none">{title}</h2>
@@ -157,7 +157,7 @@ export function Empty({ title, body, action }: { title: string; body?: ReactNode
   return (
     <div className="ledger-lines flex flex-col items-center justify-center border border-dashed border-ink/25 px-6 py-12 text-center">
       <div className="display text-2xl">{title}</div>
-      {body && <div className="mt-2 max-w-sm text-sm text-muted">{body}</div>}
+      {body && <div className="mt-2 max-w-sm text-sm text-muted [overflow-wrap:anywhere]">{body}</div>}
       {action && <div className="mt-5">{action}</div>}
     </div>
   );

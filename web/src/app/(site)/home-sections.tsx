@@ -590,6 +590,8 @@ export function BuiltOn() {
                 {cfg.data && id && <a href={agentScanUrl(cfg.data.erc8004.scanUrl, id)} target="_blank" rel="noreferrer" className={sunLink}>8004scan</a>}
                 {cfg.data && <a href={selfIdUrl(cfg.data.addresses.selfRegistry)} target="_blank" rel="noreferrer" className={sunLink}>Self ID on Celoscan</a>}
                 <Link href="/ledger" className={sunLink}>Public ledger</Link>
+                <a href="https://github.com/mrnetwork0001/Talentify" target="_blank" rel="noreferrer" className={sunLink}>Code on GitHub</a>
+                <a href="https://www.youtube.com/watch?v=hngRDNBC2Mk" target="_blank" rel="noreferrer" className={sunLink}>Demo video</a>
               </div>
             </div>
           </div>

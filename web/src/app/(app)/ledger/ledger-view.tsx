@@ -5,6 +5,7 @@ import { formatUnits } from "viem";
 import { fmtUsdt } from "@talentify/shared";
 import { fmtAmount, tokenOf, useAgentConfig, useLedger, useStats } from "@/lib/api";
 import { AGENT_URL } from "@/lib/wagmi";
+import { agentScanUrl } from "@/lib/record";
 import { Addr, Empty, Stat, timeAgo } from "@/components/ui";
 import { Seal, Stamp, serial } from "@/components/ornaments";
 
@@ -39,12 +40,12 @@ export function LedgerView() {
 
       <div className="mt-10 grid grid-cols-2 gap-x-8 gap-y-6 md:grid-cols-4">
         <Stat label="USD₮ converted" value={s ? fmtUsdt(s.totalUsdtConverted) : "-"} sub={s ? `via ${s.providers.fx}` : undefined} />
-        <Stat label="Payouts settled" value={s?.paidCount ?? "-"} sub={s ? `${s.uniqueRecipients} people · ${s.byToken.length} currencies` : undefined} />
+        <Stat label="Payouts settled" value={s?.paidCount ?? "-"} sub={s ? `${s.uniqueRecipients} people · ${s.byToken.length} ${s.byToken.length === 1 ? "currency" : "currencies"}` : undefined} />
         <Stat label="Self-verified" value={s ? `${s.selfLinkedContributors}/${s.contributors}` : "-"} sub="contributors with a Self Agent ID" />
         <Stat
           label="ERC-8004 reputation"
           value={s?.reputation.feedbackCount ?? "-"}
-          sub={agentId ? <a className="underline underline-offset-2" href={cfg.data!.erc8004.scanUrl} target="_blank" rel="noreferrer">agent #{agentId} on 8004scan</a> : "agent not registered"}
+          sub={agentId ? <a className="underline underline-offset-2" href={agentScanUrl(cfg.data!.erc8004.scanUrl, agentId)} target="_blank" rel="noreferrer">agent #{agentId} on 8004scan</a> : "agent not registered"}
         />
       </div>
 

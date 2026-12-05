@@ -509,7 +509,6 @@ export class Talentify {
     const unique = [...new Set(ids.map((i) => i.toLowerCase() as Hex))];
     if (!unique.length) throw new AgentError("Nothing to pay");
     for (const id of unique) if (this.inflight.has(id)) throw new AgentError("A payout is already in progress for one of these contributions", 409);
-    this.limiter.take(unique.length);
     unique.forEach((id) => this.inflight.add(id));
     try {
       const rows = await Promise.all(unique.map((id) => this.getContribution(id)));
@@ -529,6 +528,10 @@ export class Talentify {
           if (!fresh) throw new AgentError(`${who.githubHandle || who.selfAgentId}: Self proof has expired - they must refresh it in the Self app`, 409);
         }
       }
+
+      // Count against the per-minute payout limit only once the work is known to be approved and payable to a
+      // verified person, so requests for unknown or already-paid ids cannot use up the limit.
+      this.limiter.take(unique.length);
 
       // condition iii: the budget allows it
       const session = await this.wallet.status(client);
@@ -728,7 +731,7 @@ export class Talentify {
   async connectRepo(client: Address, repo: string, signature: Hex) {
     const full = repo.trim().replace(/^https:\/\/github\.com\//, "").replace(/\.git$/, "");
     if (!/^[\w.-]+\/[\w.-]+$/.test(full)) throw new AgentError("Repo must look like owner/name");
-    const ok = await verifyMessage({ address: getAddress(client), message: MESSAGES.connectRepo(full, client), signature });
+    const ok = await verifyMessage({ address: getAddress(client), message: MESSAGES.connectRepo(full, client), signature }).catch(() => false); // a malformed signature is a refusal, not a server error
     if (!ok) throw new AgentError("Signature does not match the client wallet", 401);
     if (!(await this.read("isApprover", [getAddress(client), this.agentAddress]))) {
       throw new AgentError("Make the Talentify agent an approver first (it records bounties on merge)", 409);
@@ -892,7 +895,7 @@ export class Talentify {
   // ───────────────────────────────────────────────────────── x402 claims from Self-verified agents
 
   async setClaims(client: Address, enabled: boolean, signature: Hex) {
-    const ok = await verifyMessage({ address: getAddress(client), message: MESSAGES.claims(enabled, client), signature });
+    const ok = await verifyMessage({ address: getAddress(client), message: MESSAGES.claims(enabled, client), signature }).catch(() => false); // a malformed signature is a refusal, not a server error
     if (!ok) throw new AgentError("Signature does not match the client wallet", 401);
     this.store.update((d) => (d.claimClients[client.toLowerCase()] = { enabled, updatedAt: Date.now() }));
     return { client, enabled };
@@ -931,7 +934,7 @@ export class Talentify {
    * contributor's currency, or `$25` for USD at Textile's price. Signed by the client; one batch tx.
    */
   async payrollFromCsv(client: Address, csv: string, signature: Hex) {
-    const ok = await verifyMessage({ address: getAddress(client), message: MESSAGES.payroll(client, keccak256(toHex(csv))), signature });
+    const ok = await verifyMessage({ address: getAddress(client), message: MESSAGES.payroll(client, keccak256(toHex(csv))), signature }).catch(() => false); // a malformed signature is a refusal, not a server error
     if (!ok) throw new AgentError("Signature does not match the client wallet", 401);
     const lines = csv.split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !/^recipient\s*,/i.test(l));
     if (!lines.length || lines.length > 25) throw new AgentError("CSV must have 1–25 rows");

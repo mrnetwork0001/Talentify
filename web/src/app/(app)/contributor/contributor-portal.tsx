@@ -246,7 +246,7 @@ function Profile({ me, cfg }: { me: ContributorDTO; cfg: AgentConfig }) {
             </Seal>
             <div className="min-w-0">
               <div className="label !text-sun/80">Contributor passbook · paid in {token?.symbol}</div>
-              <h1 className="display mt-1 truncate text-[48px] italic leading-none">{me.githubHandle ? `@${me.githubHandle}` : "Verified contributor"}</h1>
+              <h1 className="display mt-1 text-[32px] italic leading-none [overflow-wrap:anywhere] sm:text-[48px]">{me.githubHandle ? `@${me.githubHandle}` : "Verified contributor"}</h1>
               <div className="num mt-2 text-[12.5px] text-paper/60">
                 {me.selfAgentId}
                 {me.selfLinked && proofFresh !== undefined && <> · proof {proofFresh ? "fresh" : "expired"}</>} · since {new Date(me.verifiedAt * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
@@ -260,9 +260,9 @@ function Profile({ me, cfg }: { me: ContributorDTO; cfg: AgentConfig }) {
           </div>
           <div className="mt-7 grid grid-cols-3 border-t border-sun/30">
             {[["Payouts received", String(paid.length)], ["On the way", String(upcoming.length)], ["Converted for you", fmtUsdt(usd)]].map(([k, v], i) => (
-              <div key={k} className={`pt-4 ${i ? "border-l border-sun/30 pl-6" : ""}`}>
+              <div key={k} className={`min-w-0 pt-4 ${i ? "border-l border-sun/30 pl-3 sm:pl-6" : ""}`}>
                 <div className="label !text-paper/50">{k}</div>
-                <div className="num mt-1 text-[22px] font-medium">{v}</div>
+                <div className="num mt-1 text-[17px] font-medium sm:text-[22px]">{v}</div>
               </div>
             ))}
           </div>
@@ -279,7 +279,7 @@ function Profile({ me, cfg }: { me: ContributorDTO; cfg: AgentConfig }) {
               {rows.map((r) => (
                 <li key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-6 border-b border-ink/10 px-5 py-4 last:border-b-0">
                   <div className="min-w-0">
-                    <div className="display truncate text-[21px] leading-tight">{r.description ?? "Contribution"}</div>
+                    <div className="display text-[19px] leading-tight [overflow-wrap:anywhere] sm:text-[21px]">{r.description ?? "Contribution"}</div>
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-muted">
                       <span>from <Addr value={r.client} /></span>
                       <span>{timeAgo(r.paidAt || r.createdAt)}</span>

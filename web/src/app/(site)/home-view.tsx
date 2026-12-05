@@ -119,7 +119,7 @@ export function HomeView() {
               title: "Audit every payout, no login.",
               href: "/ledger",
               cta: "Read the ledger",
-              points: ["Every transaction tagged on-chain (ERC-8021)", "Rates, recipients and Self status public", "Each payout adds ERC-8004 feedback for the agent"],
+              points: ["Every payout tagged on-chain (ERC-8021)", "Rates, recipients and Self status public", "Each payout adds ERC-8004 feedback for the agent"],
             },
           ].map((n, i) => (
             <Reveal key={n.href} delay={i * 120}>

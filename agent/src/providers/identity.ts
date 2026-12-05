@@ -64,7 +64,8 @@ export class SelfAgentId {
     const age = Date.now() - Number(req.timestamp);
     if (!Number.isFinite(age) || age > 5 * 60_000 || age < -60_000) return { ok: false as const, error: "Stale or future timestamp" };
     const message = computeSigningMessage(req.timestamp, req.method, req.url, req.body) as Hex;
-    const signer = await recoverMessageAddress({ message: { raw: message }, signature: req.signature as Hex });
+    const signer = await recoverMessageAddress({ message: { raw: message }, signature: req.signature as Hex }).catch(() => null);
+    if (!signer) return { ok: false as const, error: "Malformed signature" };
     if (signer.toLowerCase() !== req.address.toLowerCase()) return { ok: false as const, error: "Signature does not match agent address" };
     // Replay protection: a signed request is accepted once (once unpaid and once with its x402 payment, since x402
     // clients may resend the same signed request with the payment attached; a payment itself settles only once).
@@ -73,10 +74,14 @@ export class SelfAgentId {
     for (const [sig, at] of this.seenSignatures) if (now - at > 6 * 60_000) this.seenSignatures.delete(sig);
     const sigKey = `${req.signature.toLowerCase()}:${req.paid ? "paid" : "unpaid"}`;
     if (this.seenSignatures.has(sigKey)) return { ok: false as const, error: "Replayed request: this signature was already used" };
-    this.seenSignatures.set(sigKey, now);
     const status = await this.status(signer);
     if (!status.verified) return { ok: false as const, error: "Not a Self-verified agent", status };
     if (!status.fresh) return { ok: false as const, error: "Self proof expired", status };
+    // Only verified agents' signatures are remembered, so throwaway keys cannot fill the map. Checked again after the
+    // registry read, with no await before the set, so two copies racing each other cannot both pass. The map lives
+    // in memory: after a restart a captured signature is good again until its timestamp expires.
+    if (this.seenSignatures.has(sigKey)) return { ok: false as const, error: "Replayed request: this signature was already used" };
+    this.seenSignatures.set(sigKey, Date.now());
     return { ok: true as const, status };
   }
 
