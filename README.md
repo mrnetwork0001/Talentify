@@ -409,13 +409,14 @@ On the website (`/client/wallet`) the client connects their wallet, creates an A
 | ERC-8004 identity #10219, owned by the agent wallet, pointing at https://api.talentify.mrnetwork.tech/.well-known/agent-registration.json | `ownerOf(10219)`; Celo's `verifyTx` returns `{ codes: ["celo_6b4e55205899"] }` for the registration and for the set-URI transaction |
 | Talentify's own Self Agent ID #250, on the same agent wallet as ERC-8004 #10219: owned by [`0xeD77…A836`](https://celoscan.io/address/0xeD77A5A4857f6043bA57476e137BC9b51c0eA836) in linked mode (a real person stands behind the agent), agent key [`0x4Eae…7E47`](https://celoscan.io/address/0x4Eae1983502b6102B242c64b445A98a9dC607E47) | On Self's registry: `ownerOf(250)` is the agent wallet, `hasHumanProof(250)` and `isProofFresh(250)` are true |
 | Agent and website on a VPS behind nginx with Let's Encrypt: https://talentify.mrnetwork.tech and https://api.talentify.mrnetwork.tech | `GET /health` on the agent; see [Deploying](#deploying) |
-| A passkey-controlled Altana wallet created on the website, [`0x2aB5…3122F`](https://celoscan.io/address/0x2aB54C10c29328c2BcFCa1b57dDeCA9Ac7A3122F), and the agent's session on it: 8 USD₮ a week, 10 contracts, a weekly limit per payout stablecoin, expiry 17 Dec 2026, session key `0x10D1…69E0` (epoch 1, after **Change cap**); the client's payer since [this tx](https://celoscan.io/tx/0xe067ac1c8bf30f3c9a54ca9411fdd1d6e81107264ccdf918084835e1529b3243) | The agent adopted the session only after `accountHasKey` found its key on the wallet; `GET /api/session/<client>` reports the session active |
+| A passkey-controlled Altana wallet created on the website, [`0x2aB5…3122F`](https://celoscan.io/address/0x2aB54C10c29328c2BcFCa1b57dDeCA9Ac7A3122F), and the agent's session on it: 8 USD₮ a week, 10 contracts, a weekly limit per payout stablecoin, expiry 18 Dec 2026, session key `0xde44…5841` (granted after the revoke test below); the client's payer since [this tx](https://celoscan.io/tx/0xe067ac1c8bf30f3c9a54ca9411fdd1d6e81107264ccdf918084835e1529b3243) | The agent adopted the session only after `accountHasKey` found its key on the wallet; `GET /api/session/<client>` reports the session active |
 | The earlier CLI-made Altana wallet on the client's own address: session granted, revoked and re-granted | Grant, revoke and re-grant transactions above; the address is now only the client's identity |
 | **The first payout**: ₦1,500 cNGN to contributor #251 for an approved x402 claim, swapped on Textile FX and settled from the passkey wallet's session in [one transaction](https://celoscan.io/tx/0x6245a954284a8112ea7a2c243a057e256053e7d6a815acb75c1521f9b514bce0) | `PayoutSettled` on the registry; the transaction's `Transfer` logs show 1.040656 USD₮ to the Textile maker and exactly 1,500 cNGN to `0xA7B4…988c`; `verifyTx` returns `altana` and `celo_6b4e55205899`; ERC-8004 #10219 has 1 feedback; `/ledger` lists it |
 | Textile RFQ v2 firm, exact-output quotes bound to the client's Altana wallet as taker (for example ₦1,500 for $1.0394 on 2 Dec 2026), authenticated by a Textile live key | `pnpm cli:mainnet quote-check` (read-only) |
 | Live rates for cNGN, IDRX, wARS, wBRL and wCOP | `GET /api/rates`. wMXN has no Textile liquidity at the time of writing |
 | x402 seller on `POST /x402/claims` with the Celo facilitator key, Self-signed requests only | Agent boot log `x402=true`; an unsigned or unverified request gets 403 |
 | An x402 claim settled on mainnet: the claimer agent, Self Agent ID #251 [`0xA7B4…988c`](https://celoscan.io/address/0xA7B469bc23Df795e8C3e02cB67c9C475D618988c), registered as a contributor in [this tx](https://celoscan.io/tx/0x0d042a01462794884c68aad6078bdcb34b3fed76855e052967f64d1a1f77e04d), sent a Self-signed claim with `claimer-claim --url` and paid the $0.01 USD₮ fee in [this settlement](https://celoscan.io/tx/0x2e90982090d4b0f75d909cbe3f8cb7f61d2f9011046878555ee06e003208e683) | The settlement's USD₮ `Transfer` log: 0.01 USD₮ from `0xA7B4…988c` to the agent wallet `0xeD77…A836` |
+| **Revoke tested on mainnet** (filmed for the demo video): the client revoked the agent's key in [this tx](https://celoscan.io/tx/0xf1d6c99bf9e2ecbb68df10949d3000eaebf05c3a4c256ecb446c67b24ccc5abe); the next approved payout was held because the agent could not spend; the client granted a new key in [this tx](https://celoscan.io/tx/0xf3b4bd9b7648d4710f8e382f404ede3760b19df8f7555ca5b9f05a86e932ebb4) and the agent paid 8 seconds after approval ([tx](https://celoscan.io/tx/0x69cdbb6e041765d4f861266d460302e57c821ccdf5c2bc3dc0734d1417cc9f68)) | Altana's session state on-chain; the agent's held-payout log; `PayoutSettled` for the payout after the re-grant |
 
 | Still to come before judging | Notes |
 | --- | --- |
@@ -424,6 +425,28 @@ On the website (`/client/wallet`) the client connects their wallet, creates an A
 Found on the way, kept for other builders: an Altana session key's `signOrderTypedData` signature is not accepted by the wallet's own ERC-1271 check, so Textile rejects it as a taker proof ("The signature does not match the taker wallet"). Talentify therefore uses a Textile live key; without one, the website asks the client's wallet to co-sign each quote's `TakerControl` proof at **Pay** (no funds, no gas) and autopay stays off.
 
 **Local test chain.** Foundry tests and the agent can still run against anvil with stand-ins (`MockAgentWallet`, `MockTextileReactor`, `MockSelfAgentRegistry`, `MockErc8004Identity`/`Reputation`, `MockERC20` tokens) that mirror the mainnet interfaces. The web app no longer connects to the local chain.
+
+### Stablecoin Corridors: check it yourself
+
+**Which corridors quote today.** Textile's preview endpoint needs no key. On 5 Dec 2026, a 5 USD₮ preview returned a quote for cNGN, IDRX, wARS, wBRL and wCOP; wMXN returned `no_quote` (`no_makers_online`). The agent offers wMXN as a payout choice, but it can only pay in wMXN once a Textile maker quotes it.
+
+```bash
+# USD₮ → wCOP on Celo mainnet (swap the buyToken for any corridor address in the table under Deploying)
+curl -s -X POST https://api.textilecredit.com/v2/rfq/preview -H 'content-type: application/json' \
+  -d '{"chainId":42220,"sellToken":"0x48065fbBE25f71C9282ddf5e1cD6D6A887483D5e","buyToken":"0x8a1D45e102e886510e891d2Ec656a708991e2D76","sellAmount":"5000000"}'
+```
+
+**One transaction: swap and payout.** At payout time the agent asks Textile RFQ v2 for a firm exact-output quote (`buyAmount` = what the contributor is owed, `taker` = the client's Altana wallet) in [`agent/src/providers/fx.ts`](agent/src/providers/fx.ts). [`agent/src/talentify.ts`](agent/src/talentify.ts) `pay()` then builds one call list: the USD₮ approval for Textile's reactor, Textile's swap, the stablecoin approval for the registry, `settle()` for each contribution in the batch, and the ERC-8004 feedback. That list goes out once, as one Altana `execute` from the client's wallet. If the swap delivers less than the contributors are owed, `settle()` cannot move the amount and the whole transaction reverts: the contributor gets the exact amount, or nothing moves.
+
+**Where the attribution tag sits.** The outer transaction is the Altana relay's call into the client's wallet. Altana tags the batch's last call with `altana,celo_6b4e55205899`, and the agent also appends the ERC-8021 suffix to Textile's swap calldata. Celo's own verifier (`verifyTx` from `@celo/attribution-tags`) credits each payout to the tag, with the client's wallet as sender:
+
+| Payout | `verifyTx` result |
+| --- | --- |
+| [0x6245…ce0](https://celoscan.io/tx/0x6245a954284a8112ea7a2c243a057e256053e7d6a815acb75c1521f9b514bce0): ₦1,500 to contributor #251, 3 Dec | `codes: ["altana","celo_6b4e55205899"]`, sender `0x2ab5…122f` |
+| [0x964b…972](https://celoscan.io/tx/0x964bef590dad767dad312fd5d7fdc03dbc34666cbc27014ea27c7b9cb5fbf972): ₦1,500 to Raphael (onboarding test), 4 Dec | `codes: ["altana","celo_6b4e55205899"]`, sender `0x2ab5…122f` |
+| [0x69cd…f68](https://celoscan.io/tx/0x69cdbb6e041765d4f861266d460302e57c821ccdf5c2bc3dc0734d1417cc9f68): ₦1,500 to Raphael (bug report), 4 Dec | `codes: ["altana","celo_6b4e55205899"]`, sender `0x2ab5…122f` |
+
+Reproduce with `cd agent && RPC_URL=https://rpc.ankr.com/celo npx tsx scripts/verify-tags.ts <hash>` (read-only). The public forno RPC sometimes returns `null` here because the verifier's log lookups time out; another RPC returns the codes.
 
 ## Getting paid out to a bank
 
