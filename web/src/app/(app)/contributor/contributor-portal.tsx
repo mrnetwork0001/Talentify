@@ -277,7 +277,7 @@ function Profile({ me, cfg }: { me: ContributorDTO; cfg: AgentConfig }) {
           ) : (
             <ul>
               {rows.map((r) => (
-                <li key={r.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-6 border-b border-ink/10 px-5 py-4 last:border-b-0">
+                <li key={r.id} className="grid grid-cols-1 items-center gap-3 border-b border-ink/10 px-5 py-4 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-6">
                   <div className="min-w-0">
                     <div className="display text-[19px] leading-tight [overflow-wrap:anywhere] sm:text-[21px]">{r.description ?? "Contribution"}</div>
                     <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-muted">

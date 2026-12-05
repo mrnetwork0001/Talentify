@@ -44,7 +44,7 @@ export function ReceiptView({ id }: { id: string }) {
           <div className="label mt-1">{token?.symbol} · {token?.country}</div>
           <div className="display mt-2 text-[19px] italic text-ink-2">{token ? amountInWords(Number(formatUnits(BigInt(d.amount), token.decimals)), token.currency) : ""}</div>
           <div className="mt-2 text-xs text-muted">{when.toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" })}</div>
-          <Stamp tone="green" rotate={-9} animate className="absolute right-0 top-0 bg-surface/0 px-3 py-1 text-[18px] sm:-right-2 sm:top-14 sm:text-[22px]">
+          <Stamp tone="green" rotate={-9} animate className="absolute -bottom-9 right-0 bg-surface/0 px-3 py-1 text-[16px] sm:-right-2 sm:bottom-auto sm:top-14 sm:text-[22px]">
             Paid
           </Stamp>
         </div>
