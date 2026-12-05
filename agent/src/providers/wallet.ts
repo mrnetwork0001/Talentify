@@ -9,6 +9,7 @@ import {
   keyHashForSessionOrKey,
   serializeSession,
   signerFromPrivateKey,
+  startOfSpendPeriod,
   type Client as AltanaClient,
   type Session,
   type SerializedSession,
@@ -18,6 +19,31 @@ import type { Clients } from "../chain.ts";
 import type { Config } from "../config.ts";
 import type { AltanaRecord, PasskeyCredentialJson, Store, StoreData } from "../store.ts";
 import type { TakerProofSigner, TxRequest } from "./fx.ts";
+
+/** The Altana account's per-key spend record (`GuardedExecutor.spendInfos`), as Altana's SDK reads it. */
+const SPEND_INFOS_ABI = [
+  {
+    type: "function",
+    name: "spendInfos",
+    stateMutability: "view",
+    inputs: [{ name: "keyHash", type: "bytes32" }],
+    outputs: [
+      {
+        name: "results",
+        type: "tuple[]",
+        components: [
+          { name: "token", type: "address" },
+          { name: "period", type: "uint8" },
+          { name: "limit", type: "uint256" },
+          { name: "spent", type: "uint256" },
+          { name: "lastUpdated", type: "uint256" },
+          { name: "currentSpent", type: "uint256" },
+          { name: "current", type: "uint256" },
+        ],
+      },
+    ],
+  },
+] as const;
 
 /**
  * The client's agentic wallet: holds the client's USD₮, and lets the Talentify agent act only through
@@ -214,15 +240,25 @@ export class AltanaWallet implements AgentWallet {
       reasons.push("The session has no limit for the payout currencies, so payouts are held. Update it with Change cap (a new session key, so Altana charges its key fee again).");
     }
     if (wallet && bal === 0n) reasons.push("Wallet has no USD₮");
+    // Read the key's state from the wallet itself, so a revoke is seen before the next payout, not only when the
+    // client's notice arrives, and the cap check uses what is left this period, not the full limit.
+    let keyOnWallet = true;
+    let remaining = spend?.limit ?? 0n;
+    if (s && wallet) {
+      const keyHash = keyHashForSessionOrKey(s);
+      keyOnWallet = await accountHasKey(this.clients.publicClient, wallet, keyHash).catch(() => true);
+      if (!keyOnWallet) reasons.push("The agent's session key is no longer on the wallet (revoked): payouts are held until a new session is granted");
+      if (spend) remaining = await this.remainingThisPeriod(wallet, keyHash, spend, now);
+    }
     return {
       provider: this.name,
       client,
       wallet,
       operator,
-      active: !!s && !!wallet && s.expiry > now && getAddress(s.walletAddress) === getAddress(wallet),
+      active: !!s && !!wallet && keyOnWallet && s.expiry > now && getAddress(s.walletAddress) === getAddress(wallet),
       capUsdt: (spend?.limit ?? 0n).toString(),
-      // The wallet enforces the remaining cap on-chain; the SDK refuses calls that would exceed it.
-      remainingUsdt: (spend?.limit ?? 0n).toString(),
+      // What the wallet has left for this key in the cap's current period. The wallet still enforces the cap on-chain.
+      remainingUsdt: remaining.toString(),
       period: spend?.period ?? "week",
       resetsAt: 0,
       expiresAt: s?.expiry ?? 0,
@@ -232,6 +268,24 @@ export class AltanaWallet implements AgentWallet {
       sessionWallet: s ? getAddress(s.walletAddress) : null,
       ...(rec?.keyEpoch !== undefined ? { keyEpoch: rec.keyEpoch } : {}),
     };
+  }
+
+  /**
+   * The USD₮ the key may still spend in the cap's current period, from the wallet's own `spendInfos` (the figure
+   * the account checks at execute). Periods are fixed UTC periods, as the account computes them. If the read
+   * fails, the full limit is returned and the wallet's own check still applies.
+   */
+  private async remainingThisPeriod(wallet: Address, keyHash: Hex, spend: { limit: bigint; period: string }, now: number): Promise<bigint> {
+    const PERIODS = ["minute", "hour", "day", "week", "month", "year"];
+    try {
+      const infos = (await this.clients.publicClient.readContract({ address: wallet, abi: SPEND_INFOS_ABI, functionName: "spendInfos", args: [keyHash] })) as readonly { token: Address; period: number; limit: bigint; currentSpent: bigint; current: bigint }[];
+      const info = infos.find((i) => i.token.toLowerCase() === this.usdt.toLowerCase() && PERIODS[Number(i.period)] === spend.period);
+      const periodStart = startOfSpendPeriod(now, spend.period as Parameters<typeof startOfSpendPeriod>[1]);
+      const spent = info && Number(info.current) === periodStart ? info.currentSpent : 0n;
+      return spend.limit > spent ? spend.limit - spent : 0n;
+    } catch {
+      return spend.limit;
+    }
   }
 
   async execute(client: Address, calls: TxRequest[]): Promise<Hex> {
