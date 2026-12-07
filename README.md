@@ -4,7 +4,7 @@
 
 A client funds a capped agent wallet with USD₮ (Tether's US dollar stablecoin). A contributor proves once with Self Agent ID that they are a unique real person, and picks how they are paid: cNGN, IDRX, wARS, wBRL, wMXN or wCOP. When work is approved (a click, a CSV payroll row, a merged GitHub pull request or a claim from a verified agent), the Talentify agent takes an exact-output quote from Textile FX (foreign exchange), then swaps and pays in **one atomic transaction** from the client's own wallet (Altana on mainnet). Everything is measured against one rule: **the contributor receives exactly the amount owed, in their currency, or nothing moves.**
 
-Built for Celo's "Agents Open for Business" hackathon (submissions close 7 Dec 2026) · **Live on Celo mainnet** · App: https://talentify.mrnetwork.tech · Agent API: https://api.talentify.mrnetwork.tech · Demo: [YouTube](https://www.youtube.com/watch?v=hngRDNBC2Mk) · Code: [github.com/mrnetwork0001/Talentify](https://github.com/mrnetwork0001/Talentify)
+Built for Celo's "Agents Open for Business" hackathon (submissions close 7 Dec 2026) · **Live on Celo mainnet** · App: https://talentify.mrnetwork.tech · Agent API: https://api.talentify.mrnetwork.tech/api/stats · Demo: [YouTube](https://www.youtube.com/watch?v=hngRDNBC2Mk) · Code: [github.com/mrnetwork0001/Talentify](https://github.com/mrnetwork0001/Talentify)
 
 ![The Talentify landing page: "Pay talent in their own currency, only for approved work", with the first mainnet payout note for ₦1,500](docs/screenshots/landing.jpg)
 
@@ -12,7 +12,7 @@ Built for Celo's "Agents Open for Business" hackathon (submissions close 7 Dec 2
 
 | What | Where |
 | --- | --- |
-| `TalentifyRegistry` | [`0x30ad98Ab8082C85595DAC17604566B81aa771Cd7`](https://celoscan.io/address/0x30ad98Ab8082C85595DAC17604566B81aa771Cd7), block 84,343,670 |
+| `TalentifyRegistry` | [`0x30ad98Ab8082C85595DAC17604566B81aa771Cd7`](https://celoscan.io/address/0x30ad98Ab8082C85595DAC17604566B81aa771Cd7), block 84,343,674 |
 | Talentify agent (ERC-8004 identity #10219, Self Agent ID #250, x402 PayTo) | [`0xeD77A5A4857f6043bA57476e137BC9b51c0eA836`](https://celoscan.io/address/0xeD77A5A4857f6043bA57476e137BC9b51c0eA836) · [registration tx](https://celoscan.io/tx/0x0bcfd9b271e037c5ab5972a6ad707d2763510b981abaca08b5c69b299bb70c34) · [set-URI tx](https://celoscan.io/tx/0xdec2bbdb1e905f984f9b985981be8e3f9021cfb638f97b391170c15f5196ea51) to [its registration file](https://api.talentify.mrnetwork.tech/.well-known/agent-registration.json) · look up #10219 on [8004scan](https://8004scan.io) |
 | Talentify's own Self Agent ID #250, owned by the agent wallet above (a real person stands behind the agent) | Self agent key [`0x4Eae1983502b6102B242c64b445A98a9dC607E47`](https://celoscan.io/address/0x4Eae1983502b6102B242c64b445A98a9dC607E47) on Self's Agent ID registry [`0xaC3D…5944`](https://celoscan.io/address/0xaC3DF9ABf80d0F5c020C06B04Cced27763355944) |
 | First x402 claim settled: a Self-signed `POST /x402/claims` paying the $0.01 USD₮ fee to the agent | [settlement tx](https://celoscan.io/tx/0x2e90982090d4b0f75d909cbe3f8cb7f61d2f9011046878555ee06e003208e683) · claimer agent (Self Agent ID #251) [`0xA7B469bc23Df795e8C3e02cB67c9C475D618988c`](https://celoscan.io/address/0xA7B469bc23Df795e8C3e02cB67c9C475D618988c), registered as a contributor in [this tx](https://celoscan.io/tx/0x0d042a01462794884c68aad6078bdcb34b3fed76855e052967f64d1a1f77e04d) |
@@ -464,7 +464,7 @@ curl -s -X POST https://api.textilecredit.com/v2/rfq/preview -H 'content-type: a
 | [0x964b…972](https://celoscan.io/tx/0x964bef590dad767dad312fd5d7fdc03dbc34666cbc27014ea27c7b9cb5fbf972): ₦1,500 to Raphael (onboarding test), 4 Dec | `codes: ["altana","celo_6b4e55205899"]`, sender `0x2ab5…122f` |
 | [0x69cd…f68](https://celoscan.io/tx/0x69cdbb6e041765d4f861266d460302e57c821ccdf5c2bc3dc0734d1417cc9f68): ₦1,500 to Raphael (bug report), 4 Dec | `codes: ["altana","celo_6b4e55205899"]`, sender `0x2ab5…122f` |
 
-Reproduce with `cd agent && RPC_URL=https://rpc.ankr.com/celo npx tsx scripts/verify-tags.ts <hash>` (read-only). The public forno RPC sometimes returns `null` here because the verifier's log lookups time out; another RPC returns the codes.
+Reproduce with `cd agent && RPC_URL=https://rpc.ankr.com/celo npx tsx scripts/verify-tags.ts <hash>` (read-only). The public forno RPC sometimes returns `null` here because the verifier's log lookups time out; another RPC returns the codes. Forno also returns `null` for some of the older transaction hashes in this README; the Celoscan links and `https://rpc.ankr.com/celo` show them all.
 
 ## Getting paid out to a bank
 
