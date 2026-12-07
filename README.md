@@ -649,3 +649,7 @@ The Solidity files carry `SPDX-License-Identifier: MIT`. The TypeScript code (ag
 ---
 
 Talentify is an independent hackathon project, not affiliated with Celo, Textile, Altana, Self or the token issuers. It is live on Celo mainnet, where three payouts have settled, two of them (₦1,500 cNGN each) to its first outside contributor; the two-currency batch described above ran on a local chain with stand-in contracts. Exchange rates shown are indicative until a firm quote is taken.
+
+## License
+
+[MIT](LICENSE)
